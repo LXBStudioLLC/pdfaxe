@@ -808,10 +808,7 @@ fn tounicode_codec(cmap: &[u8]) -> Option<FontCodec> {
             }
             CTok::Kw(k) if *k == b"beginbfrange" => {
                 i += 1;
-                loop {
-                    let (Some(CTok::Hex(lo)), Some(CTok::Hex(hi))) = (toks.get(i), toks.get(i + 1)) else {
-                        break;
-                    };
+                while let (Some(CTok::Hex(lo)), Some(CTok::Hex(hi))) = (toks.get(i), toks.get(i + 1)) {
                     let (lo_n, hi_n) = (be_num(lo), be_num(hi));
                     let width = lo.len();
                     if hi_n < lo_n || hi_n - lo_n > 65_535 {
@@ -984,11 +981,9 @@ pub(crate) fn codec_for_font(doc: &Document, font: &Dictionary) -> FontCodec {
                 for item in diffs {
                     match item {
                         Object::Integer(n) => code = (*n).clamp(0, 255) as usize,
-                        Object::Name(g) => {
-                            if code < 256 {
-                                table[code] = glyph_to_char(&String::from_utf8_lossy(g));
-                                code += 1;
-                            }
+                        Object::Name(g) if code < 256 => {
+                            table[code] = glyph_to_char(&String::from_utf8_lossy(g));
+                            code += 1;
                         }
                         _ => {}
                     }

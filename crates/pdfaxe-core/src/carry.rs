@@ -806,7 +806,7 @@ pub(crate) fn null_out_references(
             _ => {}
         }
     }
-    for (_, o) in objects.iter_mut() {
+    for o in objects.values_mut() {
         walk(o, removed);
     }
     for (_, v) in trailer.iter_mut() {

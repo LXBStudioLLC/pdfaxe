@@ -245,13 +245,13 @@ fn load_picture(path: &Path) -> Result<Picture> {
     let (rgb, alpha): (Vec<u8>, Option<Vec<u8>>) = match info.color_type {
         png::ColorType::Rgb => (buf, None),
         png::ColorType::Rgba => (
-            buf.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect(),
-            Some(buf.chunks_exact(4).map(|p| p[3]).collect()),
+            buf.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect(),
+            Some(buf.as_chunks::<4>().0.iter().map(|p| p[3]).collect()),
         ),
         png::ColorType::Grayscale => (buf.iter().flat_map(|&g| [g, g, g]).collect(), None),
         png::ColorType::GrayscaleAlpha => (
-            buf.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0]]).collect(),
-            Some(buf.chunks_exact(2).map(|p| p[1]).collect()),
+            buf.as_chunks::<2>().0.iter().flat_map(|p| [p[0], p[0], p[0]]).collect(),
+            Some(buf.as_chunks::<2>().0.iter().map(|p| p[1]).collect()),
         ),
         other => bail!("unsupported PNG color type {other:?} in {}", path.display()),
     };

@@ -547,17 +547,17 @@ fn whole_folder(folder: &Path, jobs: usize, timeout: Duration, report: Option<&P
     }
     text.push_str("\n== files that did not open, by reason ==\n");
     let mut reasons: Vec<_> = open_errors.into_iter().collect();
-    reasons.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
+    reasons.sort_by_key(|r| std::cmp::Reverse(r.1.len()));
     for (reason, files) in reasons {
         text.push_str(&format!("{:5}  {reason}\n", files.len()));
         text.push_str(&format!("       {}\n", files.iter().take(8).cloned().collect::<Vec<_>>().join(", ")));
     }
-    slowest.sort_by(|a, b| b.0.cmp(&a.0));
+    slowest.sort_by_key(|s| std::cmp::Reverse(s.0));
     text.push_str("\n== slowest files ==\n");
     for (ms, file) in slowest.iter().take(10) {
         text.push_str(&format!("{:6.1}s  {file}\n", *ms as f64 / 1000.0));
     }
-    slow_stages.sort_by(|a, b| b.0.cmp(&a.0));
+    slow_stages.sort_by_key(|s| std::cmp::Reverse(s.0));
     text.push_str("\n== stages over 2 s ==\n");
     for (ms, what) in slow_stages.iter().take(40) {
         text.push_str(&format!("{:6.1}s  {what}\n", *ms as f64 / 1000.0));

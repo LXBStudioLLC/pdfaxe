@@ -27,7 +27,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
+      # The compiler is pinned in rust-toolchain.toml. This installs exactly
+      # that one, so a new Rust release cannot change the lints or the
+      # binaries until the pin is raised on purpose.
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          if ($LASTEXITCODE -ne 0) { throw "could not install the toolchain named in rust-toolchain.toml" }
+          rustc --version
 
       - uses: Swatinem/rust-cache@v2
 

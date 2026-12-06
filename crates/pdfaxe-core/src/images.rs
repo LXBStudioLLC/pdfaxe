@@ -90,7 +90,9 @@ fn load_image(path: &Path) -> Result<PdfImage> {
     let rgb: Vec<u8> = match info.color_type {
         png::ColorType::Rgb => buf,
         png::ColorType::Rgba => buf
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|p| {
                 let a = p[3] as u32;
                 [
@@ -102,7 +104,9 @@ fn load_image(path: &Path) -> Result<PdfImage> {
             .collect(),
         png::ColorType::Grayscale => buf.iter().flat_map(|&g| [g, g, g]).collect(),
         png::ColorType::GrayscaleAlpha => buf
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .flat_map(|p| {
                 let a = p[1] as u32;
                 let g = ((p[0] as u32 * a + 255 * (255 - a)) / 255) as u8;

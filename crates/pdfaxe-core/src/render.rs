@@ -133,7 +133,7 @@ impl RenderedPage {
     /// The page as 8-bit RGB, three bytes per pixel.
     pub fn to_rgb(&self) -> Vec<u8> {
         let mut rgb = Vec::with_capacity(self.pixels.len() / 4 * 3);
-        for px in self.pixels.chunks_exact(4) {
+        for px in self.pixels.as_chunks::<4>().0 {
             // Opaque already; the arithmetic keeps a translucent pixel on
             // white paper should a backend ever hand one over.
             let a = px[3] as u32;
@@ -172,10 +172,10 @@ mod tests {
     fn pages_are_drawn_on_opaque_white_paper() {
         let page = render_page_rgba(&sample(), 1, 200).unwrap();
         assert_eq!(page.pixels.len(), (page.width * page.height * 4) as usize);
-        assert!(page.pixels.chunks_exact(4).all(|px| px[3] == 255), "every pixel is opaque");
+        assert!(page.pixels.as_chunks::<4>().0.iter().all(|px| px[3] == 255), "every pixel is opaque");
         // The fixture's bottom margin is empty paper.
         let last_row = &page.pixels[page.pixels.len() - 4 * page.width as usize..];
-        assert!(last_row.chunks_exact(4).all(|px| px[0] > 250 && px[1] > 250 && px[2] > 250));
+        assert!(last_row.as_chunks::<4>().0.iter().all(|px| px[0] > 250 && px[1] > 250 && px[2] > 250));
         assert_eq!(page.to_rgb().len(), (page.width * page.height * 3) as usize);
         assert!(page.to_png().unwrap().starts_with(b"\x89PNG"));
     }

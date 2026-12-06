@@ -268,11 +268,15 @@ fn draw(name: &str, bytes: &Arc<Vec<u8>>, problems: &mut Vec<String>) {
 }
 
 /// Put one (damaged) file through every part of the engine and return what
-/// went wrong in a way that is never acceptable.
-fn exercise(raw: Vec<u8>, password: Option<&str>) -> Vec<String> {
+/// went wrong in a way that is never acceptable, and whether the file
+/// opened at all (so the later stages ran).
+fn exercise(raw: Vec<u8>, password: Option<&str>) -> (Vec<String>, bool) {
     let mut problems = Vec::new();
-    let p = &mut problems;
+    let opened = exercise_into(raw, password, &mut problems);
+    (problems, opened)
+}
 
+fn exercise_into(raw: Vec<u8>, password: Option<&str>, p: &mut Vec<String>) -> bool {
     let raw_shared = Arc::new(raw.clone());
     draw("the raw file", &raw_shared, p);
 
@@ -282,12 +286,12 @@ fn exercise(raw: Vec<u8>, password: Option<&str>) -> Vec<String> {
         }
         other => other,
     });
-    let Some(opened) = opened else { return problems };
+    let Some(opened) = opened else { return false };
     let doc = opened.doc;
     let bytes = Arc::new(opened.bytes);
     let pages = stage("info", p, || Ok(info(&doc).pages)).unwrap_or(0);
     if pages == 0 {
-        return problems;
+        return false;
     }
     draw("the opened file", &bytes, p);
     stage("page geometry", p, || Ok(page_views(&doc)));
@@ -369,7 +373,7 @@ fn exercise(raw: Vec<u8>, password: Option<&str>) -> Vec<String> {
         redact_pages(&mut d, &jobs, &RedactOpts { dpi: 72.0, strip_metadata: true, prune_bookmarks: true })?;
         written(&mut d).map(|_| ())
     });
-    problems
+    true
 }
 
 /// The fixture with its streams stored uncompressed, so that damage reaches
@@ -416,7 +420,7 @@ fn damaged_files_are_errors_never_crashes() {
 
     // Cases run on their own thread with a deep stack: a damaged file must
     // not be able to stall the test, and the main thread keeps watch.
-    let (report, reports) = mpsc::channel::<(String, Vec<String>)>();
+    let (report, reports) = mpsc::channel::<(String, (Vec<String>, bool))>();
     let (ask, asks) = mpsc::channel::<(String, Vec<u8>, Option<&'static str>)>();
     std::thread::Builder::new()
         .name("damaged-input".into())
@@ -432,7 +436,7 @@ fn damaged_files_are_errors_never_crashes() {
         .expect("worker thread");
 
     let mut failures: Vec<String> = Vec::new();
-    let mut ran = 0usize;
+    let (mut ran, mut opened) = (0usize, 0usize);
     'all: for (fixture_no, (file, password)) in FIXTURES.iter().enumerate() {
         let raw = std::fs::read(fixtures.join(file)).unwrap_or_else(|e| panic!("fixture {file}: {e}"));
         let mut variants: Vec<(&str, Vec<u8>)> = vec![("plain", raw.clone())];
@@ -458,8 +462,9 @@ fn damaged_files_are_errors_never_crashes() {
                 }
                 ask.send((name.clone(), bytes, *password)).expect("worker is alive");
                 match reports.recv_timeout(CASE_LIMIT) {
-                    Ok((_, problems)) => {
+                    Ok((_, (problems, did_open))) => {
                         ran += 1;
+                        opened += usize::from(did_open);
                         failures.extend(problems.into_iter().map(|p| format!("{name}: {p}")));
                     }
                     Err(_) => {
@@ -473,6 +478,13 @@ fn damaged_files_are_errors_never_crashes() {
     }
     let _ = std::panic::take_hook();
     assert!(ran > 0, "no case ran (check PDFAXE_MUTATION_ONLY)");
+    println!("{ran} damaged files, {opened} of them still opened and went through every stage");
+    // Damage that only ever produces unopenable files would test nothing
+    // past the parser.
+    assert!(
+        only.is_some() || opened * 5 >= ran,
+        "only {opened} of {ran} damaged files opened - the damage is too crude"
+    );
     assert!(
         failures.is_empty(),
         "{} problem(s) in {ran} damaged files:\n  {}\n\nreplay one with PDFAXE_MUTATION_ONLY=<file:variant:case>",

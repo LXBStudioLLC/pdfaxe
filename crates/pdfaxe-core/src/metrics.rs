@@ -60,7 +60,7 @@ pub(crate) fn advance(gw: &GlyphWidths, bytes: &[u8], st: &AdvanceState) -> Opti
                 return None;
             }
             // Word spacing never applies to 2-byte codes (PDF 9.3.3).
-            for c in bytes.chunks_exact(2) {
+            for c in bytes.as_chunks::<2>().0 {
                 let cid = u16::from_be_bytes([c[0], c[1]]);
                 w += by_cid.get(&cid).copied().unwrap_or(*default) / 1000.0 * st.font_size + st.char_spacing;
             }

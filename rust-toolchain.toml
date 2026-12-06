@@ -1,0 +1,6 @@
+# One compiler for local builds, CI and signed releases: lints and binaries do
+# not change until this line does. Raise it on purpose, fix what the new
+# clippy finds, and commit both together.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
