@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/LXBStudioLLC/pdfaxe/security/advisories/new
+    about: Redaction that leaks, any network activity, or a crash that could run code. Not a public issue.
+  - name: Business deployment
+    url: https://lxb-studio.com/contact/
+    about: Fleet deployment, update waves, identity and policy integration, support.

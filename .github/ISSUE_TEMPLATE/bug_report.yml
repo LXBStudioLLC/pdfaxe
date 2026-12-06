@@ -1,0 +1,44 @@
+name: Bug report
+description: Something PDFAxe did wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not attach a confidential PDF.** If the only file that shows the problem is sensitive, describe it instead.
+        Security problems (redaction that leaks, any network activity, crashes that execute code) go through the [security policy](https://github.com/LXBStudioLLC/pdfaxe/security/policy), not here.
+  - type: input
+    id: version
+    attributes:
+      label: PDFAxe version
+      description: Shown in Help -> About, or `pdfaxe --version`.
+      placeholder: "0.3.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where
+      options:
+        - The app (GUI)
+        - The command line (pdfaxe.exe)
+        - The installer
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you got. Include the exact status-bar or error text.
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: About the PDF
+      description: Which program produced it, how many pages, whether it is a scan, has form fields, or is password-protected. `pdfaxe info file.pdf` output helps.
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2"

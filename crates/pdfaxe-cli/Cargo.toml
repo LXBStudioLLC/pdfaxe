@@ -1,7 +1,7 @@
 [package]
 name = "pdfaxe-cli"
-version = "0.2.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 license.workspace = true
 
 [build-dependencies]
@@ -10,4 +10,4 @@ winresource = "0.1"
 [dependencies]
 anyhow = "1.0.103"
 clap = { version = "4.6.1", features = ["derive", "env"] }
-pdfaxe-core = { version = "0.2.0", path = "../pdfaxe-core" }
+pdfaxe-core.workspace = true

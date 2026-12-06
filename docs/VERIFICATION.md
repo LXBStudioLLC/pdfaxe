@@ -140,10 +140,74 @@ tests, up from 40).
   on fixtures with an independent raw-object scanner; GUI smoke launch with
   `--redact --page 3 --find SECRET` deep links.
 
-## Still awaiting human-in-the-loop verification
+## December 6, 2026 — 0.3.0
 
-- Save / Ctrl+S / Save as… round trip and the close-prompt dialog
-- Redact drag gesture (incl. release outside the window) and the Burn button
-  with the metadata/bookmark options
-- Click-text-on-page selection + Apply edit on rotated and cropped pages
-- Dialog Apply buttons end-to-end
+How each claim of the 0.3.0 changelog was checked.
+
+- **The window, driven for real.** `crates/pdfaxe-app/src/tests.rs` runs the
+  actual app headlessly (egui_kittest): a simulated mouse and keyboard, real
+  PDFs, and scripted answers in place of the operating system's dialogs. 40
+  tests cover everything that used to be on the "needs a human hand" list
+  below — Save / Ctrl+S / Save as and the unsaved-work prompts (close, open,
+  drop), the redaction drag and Burn with its options, click-to-select and
+  Apply edit on rotated and cropped pages, the stamp dialogs — plus undo and
+  redo, the password prompt, extract and export, merging, the recovery
+  screen, form filling, and adding text, a signature, a picture and ink. Each
+  test asserts on the document and on the bytes written to disk, and where
+  pixels matter it renders the saved file and samples them.
+- **How it looks.** An opt-in screenshot test renders 21 states of the window
+  off-screen (light, dark, every mode, every dialog, the minimum window
+  size); each was looked at. The README screenshots are three of them.
+- **Forms.** 15 engine tests (encodings, appearance regeneration with and
+  without an existing frame, comb and multi-line fields, radio groups built
+  as same-named fields, fonts that cannot spell the value, flattening,
+  invisible fields through save and redaction). On the corpus below: 108
+  files with forms, 761 fields, all 682 fillable ones filled, saved, reopened
+  and rendered; none refused.
+- **Additions.** Engine tests place text, ink and a half-transparent picture
+  and check the rendered pixels — on a rotated page too — and that added
+  text is real, findable text at the position asked for.
+- **A corpus of difficult files.** `examples/corpus.rs` ran the 1,118 PDFs of
+  a public browser PDF test suite through open, render, text, save, reopen,
+  stamp, scrub, edit, fill, flatten and redact, one process per file. Before
+  this release's fixes: 1,056 opened, 1,032 clean, three hung, and one
+  damaged file opened but could not be saved. After: 1,092 open, 1,087
+  clean, no panic, crash, hang or output worse than its input. The runner
+  lists what still does not open, with reasons: 11 files need a password
+  nobody has, 11 have no usable page tree, 3 cannot be parsed at all, and 1
+  uses encryption PDFAxe cannot read.
+- **Damaged input.** `tests/damaged_input.rs` damages each fixture about a
+  thousand seeded ways per run and puts every copy through the whole engine;
+  two thirds of the damaged copies still open, so the later stages are
+  really exercised. It runs on every commit. A one-off run of 48,008 cases
+  found no panic, hang or crash.
+- **Password-protected files.** Five encrypted fixtures (RC4, AES-128,
+  AES-256; user and owner passwords) open with the right password, refuse the
+  wrong one, and are never written back over. The data-loss bug this
+  replaces (a locked file read as an empty document, then saved) was
+  reproduced first.
+- **The redaction advisory.** A one-page PDF was written by hand with a text
+  field that names the page as its parent (`/P`) but is not among the page's
+  annotations. The published 0.2.0 command line redacted the page and left
+  the field and its value in the output; the 0.3.0 one reports the field
+  detached, and the value is nowhere in the file, compressed streams
+  included.
+- **No network.** The build scans both compiled programs for the names of
+  Windows network libraries (ASCII and UTF-16) and the lock file for
+  network-client crates.
+- **Suite.** `cargo test --workspace --release`: 144 tests (99 engine, 40
+  window, 5 build checks and damaged-input); `cargo clippy -- -D warnings`
+  and `cargo fmt --check` clean. All of it runs in CI on every push.
+
+## Still needs a person
+
+The headless tests press the same buttons a person would, but they do not
+run on a real display with a real mouse. Before a release, someone should
+still:
+
+- install from the signed Setup.exe and from the MSI on a clean Windows
+  machine, open a PDF from Explorer (Open with), and uninstall;
+- use the native file pickers and message boxes (the tests script them);
+- drag a PDF and an image onto the window from Explorer;
+- draw a signature with a real mouse or pen, and check the app on a
+  high-DPI display at 150% and 200% scaling.

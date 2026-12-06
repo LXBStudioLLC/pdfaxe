@@ -2,10 +2,14 @@
 resolver = "2"
 members = ["crates/pdfaxe-core", "crates/pdfaxe-cli", "crates/pdfaxe-app"]
 
+# The one place the version lives: both lines below change together.
 [workspace.package]
-version = "0.2.0"
-edition = "2021"
+version = "0.3.0"
+edition = "2024"
 license = "AGPL-3.0-or-later"
+
+[workspace.dependencies]
+pdfaxe-core = { version = "0.3.0", path = "crates/pdfaxe-core" }
 
 [profile.release]
 lto = "thin"

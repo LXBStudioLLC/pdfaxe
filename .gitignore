@@ -1,2 +1,4 @@
 target/
+# Output of ci/winget-manifest.ps1
+/winget/
 *.pdf.bak
