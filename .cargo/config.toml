@@ -1,0 +1,8 @@
+# Build settings every checkout needs (committed).
+#
+# Link the C runtime statically on Windows. Without this the shipped .exe
+# files import VCRUNTIME140.dll, which is part of the Visual C++
+# redistributable and is NOT guaranteed to exist on a clean Windows install -
+# the app would refuse to start there. Static linking removes the dependency.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
