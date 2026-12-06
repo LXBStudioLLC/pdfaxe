@@ -111,8 +111,8 @@ crates/pdfaxe-core   engine: assemble() (merge/extract/reorder/rotate in one pri
                      swappable module boundary), text (positioned runs incl. form
                      XObjects, in-place edit, find/replace, reflow, re-wrap, font
                      re-embedding), stamp (watermark, page numbers), redact
-crates/pdfaxe-cli    pdfaxe info|merge|extract|rotate|render|runs|edit-text|redact|
-                     scrub|images|watermark|page-numbers
+crates/pdfaxe-cli    pdfaxe info|merge|extract|rotate|text|render|runs|edit-text|
+                     redact|scrub|images|watermark|page-numbers
 crates/pdfaxe-app    the Windows GUI (thumbnails with reorder/rotate/delete,
                      continuous scroll + zoom, text-edit mode, redact mode with
                      metadata/bookmark scrub options, Ctrl+F search, Save / Save as

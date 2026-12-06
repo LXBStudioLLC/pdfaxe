@@ -132,8 +132,9 @@ tests, up from 40).
   "preview" field is used, the deep orange is the Burn button); Courier
   matched by family not prefix; JPEG zero-size guard; font walk depth 6;
   `render --pages` reads the file once; site demo commands are now valid
-  invocations (`-o`); site download links pinned to the v0.1.0 release URL;
-  `cargo audit` added to CI with documented exceptions.
+  invocations (`-o`); site download links and SHA-256 hashes re-verified
+  against the live v0.2.0 release (2026-11-18); `cargo audit` added to CI
+  with documented exceptions.
 - **Verification performed:** `cargo test --workspace` 61/61; `cargo build
   --workspace` zero warnings; CLI redact/extract/merge/scrub/edit-text E2E
   on fixtures with an independent raw-object scanner; GUI smoke launch with
