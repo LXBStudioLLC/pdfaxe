@@ -40,6 +40,9 @@ pub fn render_page_rgba(pdf_bytes: &[u8], page_no: u32, target_width: u32) -> Re
     let settings = RenderSettings {
         x_scale: scale,
         y_scale: scale,
+        // A page is a sheet of white paper: draw it on one. Left transparent,
+        // black text vanishes on any dark surface the bitmap is shown on.
+        bg_color: hayro::vello_cpu::color::palette::css::WHITE,
         ..Default::default()
     };
     let pixmap = hayro::render(page, &cache, &InterpreterSettings::default(), &settings);

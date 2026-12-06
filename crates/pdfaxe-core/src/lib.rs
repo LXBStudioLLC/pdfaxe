@@ -30,4 +30,4 @@ pub use images::images_to_pdf;
 pub use ranges::parse_ranges;
 pub use redact::{redact_page, redact_pages, RedactOpts, RedactRect, RedactReport};
 pub use scrub::{drop_outline_items_for_pages, strip_metadata, StripReport};
-pub use stamp::{page_numbers, watermark, StampOpts};
+pub use stamp::{page_numbers, page_numbers_in, watermark, StampOpts};

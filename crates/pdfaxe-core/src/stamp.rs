@@ -76,9 +76,22 @@ pub fn watermark(doc: &mut Document, pages: &[u32], text: &str, opts: &StampOpts
 /// Stamp a label on every page, bottom center as displayed. `template` may
 /// use `{page}` and `{total}`. Returns the number of pages stamped.
 pub fn page_numbers(doc: &mut Document, template: &str, opts: &StampOpts) -> Result<u32> {
+    let all: Vec<u32> = (1..=doc.get_pages().len() as u32).collect();
+    page_numbers_in(doc, &all, template, opts)
+}
+
+/// Stamp a label on the given pages (1-based), numbering them by their
+/// position in `order`: the first page listed is page 1 and `{total}` is the
+/// length of the list. This is how a reordered or shortened page list gets
+/// the numbers its reader will count. Returns the number of pages stamped.
+pub fn page_numbers_in(doc: &mut Document, order: &[u32], template: &str, opts: &StampOpts) -> Result<u32> {
     let page_map = doc.get_pages();
-    let total = page_map.len() as u32;
-    let targets: Vec<(u32, ObjectId)> = page_map.iter().map(|(&n, &id)| (n, id)).collect();
+    let total = order.len() as u32;
+    let mut targets: Vec<(u32, ObjectId)> = Vec::with_capacity(order.len());
+    for (i, p) in order.iter().enumerate() {
+        let &id = page_map.get(p).ok_or_else(|| anyhow!("page {p} out of range"))?;
+        targets.push((i as u32 + 1, id));
+    }
     let font_id = add_helvetica(doc);
     let opts = StampOpts { angle: 0.0, alpha: 1.0, ..*opts };
     for (n, page_id) in targets {
@@ -260,6 +273,23 @@ mod tests {
         assert_eq!(total, 5);
         assert!(extract_text(&doc, 3).unwrap().contains("3 / 5"));
         assert!(extract_text(&doc, 5).unwrap().contains("5 / 5"));
+    }
+
+    #[test]
+    fn page_numbers_follow_the_given_order() {
+        // The list a reader will get: page 4 first, then 2, then 5 - pages 1
+        // and 3 are gone. Numbers count that list, not the source order.
+        let mut doc = load(fixture("sample-a.pdf")).unwrap();
+        let opts = StampOpts { size: 10.0, gray: 0.33, ..Default::default() };
+        let stamped = page_numbers_in(&mut doc, &[4, 2, 5], "{page} / {total}", &opts).unwrap();
+        assert_eq!(stamped, 3);
+        assert!(extract_text(&doc, 4).unwrap().contains("1 / 3"));
+        assert!(extract_text(&doc, 2).unwrap().contains("2 / 3"));
+        assert!(extract_text(&doc, 5).unwrap().contains("3 / 3"));
+        for untouched in [1, 3] {
+            assert!(!extract_text(&doc, untouched).unwrap().contains(" / 3"));
+        }
+        assert!(page_numbers_in(&mut doc, &[9], "{page}", &opts).is_err(), "a page that does not exist is an error");
     }
 
     #[test]
