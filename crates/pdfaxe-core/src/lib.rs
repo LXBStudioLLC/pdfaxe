@@ -23,8 +23,8 @@ pub mod text;
 pub use lopdf;
 
 pub use ops::{
-    assemble, extract_text, info, load, page_sizes, page_view, page_views, rotate_pages, save, DocInfo,
-    PageSel, PageView,
+    assemble, extract_text, info, load, open, open_bytes, open_error, page_sizes, page_view, page_views,
+    rotate_pages, save, DocInfo, OpenError, Opened, PageSel, PageView, Protection,
 };
 pub use images::images_to_pdf;
 pub use ranges::parse_ranges;

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use anyhow::{anyhow, Context, Result};
-use lopdf::{Dictionary, Document, Object, ObjectId};
+use lopdf::{Dictionary, Document, LoadOptions, Object, ObjectId};
 
 use crate::carry::{self, SourceMeta};
 
@@ -21,9 +21,153 @@ impl PageSel {
     }
 }
 
-pub fn load(path: impl AsRef<Path>) -> Result<Document> {
+/// How a document was protected on disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Protection {
+    /// Not encrypted.
+    None,
+    /// Encrypted, but it opens for anyone: only an owner password was set,
+    /// asking viewers to restrict printing, copying or editing.
+    Restricted,
+    /// Encrypted, and a password was needed to open it.
+    Password,
+}
+
+/// Why a PDF could not be opened, when the reason is its encryption. Other
+/// failures (unreadable file, not a PDF) are plain errors. Find one inside an
+/// `anyhow::Error` with [`open_error`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum OpenError {
+    #[error("this PDF is password-protected and needs its password to open")]
+    PasswordRequired,
+    #[error("that password does not open this PDF")]
+    WrongPassword,
+    /// The password is the document's owner (permissions) password and the
+    /// file uses RC4 or AES-128, where opening with it is not supported: the
+    /// result would be unreadable content, so it is refused.
+    #[error("that is this PDF's owner (permissions) password — PDFAxe needs the password that opens the document")]
+    NeedsOpenPassword,
+    #[error("this PDF is encrypted in a way PDFAxe cannot read ({0})")]
+    UnsupportedEncryption(String),
+}
+
+/// The encryption-related cause of a failed [`open`], if that is what it was.
+pub fn open_error(err: &anyhow::Error) -> Option<&OpenError> {
+    err.chain().find_map(|e| e.downcast_ref::<OpenError>())
+}
+
+/// A document read from disk — decrypted, if it was encrypted.
+pub struct Opened {
+    pub doc: Document,
+    pub protection: Protection,
+    /// Bytes the renderer can read: the file as it is on disk, or, when the
+    /// file was encrypted, a decrypted serialization that exists in memory
+    /// only. Nothing decrypted is written anywhere by opening.
+    pub bytes: Vec<u8>,
+}
+
+/// No single object or cross-reference stream may inflate past this while
+/// loading. Real documents sit orders of magnitude below it; a crafted
+/// "decompression bomb" hits the limit instead of exhausting memory.
+const MAX_STREAM_BYTES: usize = 512 * 1024 * 1024;
+
+fn load_options(password: Option<&str>) -> LoadOptions {
+    LoadOptions {
+        password: password.map(str::to_owned),
+        max_decompressed_size: Some(MAX_STREAM_BYTES),
+        ..Default::default()
+    }
+}
+
+fn load_mem(bytes: &[u8], password: Option<&str>) -> Result<Document> {
+    match Document::load_mem_with_options(bytes, load_options(password)) {
+        Ok(doc) => Ok(doc),
+        Err(lopdf::Error::InvalidPassword) => Err(OpenError::WrongPassword.into()),
+        Err(lopdf::Error::UnsupportedSecurityHandler(name)) => {
+            Err(OpenError::UnsupportedEncryption(format!("security handler {}", String::from_utf8_lossy(&name))).into())
+        }
+        Err(lopdf::Error::Decryption(e)) => Err(match e {
+            lopdf::encryption::DecryptionError::IncorrectPassword => OpenError::WrongPassword,
+            other => OpenError::UnsupportedEncryption(other.to_string()),
+        }
+        .into()),
+        Err(e) => Err(anyhow!("not a readable PDF ({e})")),
+    }
+}
+
+/// A wrong key turns every stream into noise. Flate data starts with a
+/// two-byte zlib header that noise matches about once in 500 tries, so a
+/// "decrypted" document in which no Flate stream has a valid header was
+/// decrypted with the wrong key - whatever the library reported.
+fn decryption_looks_wrong(doc: &Document) -> bool {
+    let (mut seen, mut valid) = (0u32, 0u32);
+    for stream in doc.objects.values().filter_map(|o| o.as_stream().ok()) {
+        let first_filter = match stream.dict.get(b"Filter") {
+            Ok(Object::Name(n)) => Some(n.as_slice()),
+            Ok(Object::Array(a)) => a.first().and_then(|o| o.as_name().ok()),
+            _ => None,
+        };
+        if first_filter != Some(b"FlateDecode".as_slice()) || stream.content.len() < 2 {
+            continue;
+        }
+        seen += 1;
+        let (cmf, flg) = (stream.content[0], stream.content[1]);
+        if cmf & 0x0F == 8 && ((u16::from(cmf) << 8) | u16::from(flg)) % 31 == 0 {
+            valid += 1;
+        }
+        if seen >= 64 {
+            break;
+        }
+    }
+    seen > 0 && valid == 0
+}
+
+/// Parse a PDF held in memory. An encrypted document that opens without a
+/// password (owner-password protection) is decrypted transparently; one that
+/// needs a password fails with [`OpenError::PasswordRequired`] unless
+/// `password` opens it. It is never returned locked: a locked document
+/// parses as an empty shell, and saving that shell writes a broken file.
+pub fn open_bytes(bytes: Vec<u8>, password: Option<&str>) -> Result<Opened> {
+    // First without the password, so we learn whether one was needed.
+    let mut doc = load_mem(&bytes, None)?;
+    let mut protection = if doc.was_encrypted() { Protection::Restricted } else { Protection::None };
+    if doc.is_encrypted() {
+        let Some(pw) = password else { return Err(OpenError::PasswordRequired.into()) };
+        doc = load_mem(&bytes, Some(pw))?;
+        if doc.is_encrypted() {
+            return Err(OpenError::WrongPassword.into());
+        }
+        protection = Protection::Password;
+        if decryption_looks_wrong(&doc) {
+            return Err(OpenError::NeedsOpenPassword.into());
+        }
+    } else if protection == Protection::Restricted && decryption_looks_wrong(&doc) {
+        return Err(OpenError::UnsupportedEncryption("decryption produced unreadable content".into()).into());
+    }
+    if doc.get_pages().is_empty() {
+        return Err(anyhow!("this PDF has no pages — its page tree is missing or damaged"));
+    }
+    let bytes = if protection == Protection::None {
+        bytes
+    } else {
+        let mut plain = Vec::new();
+        doc.save_to(&mut plain).context("couldn't prepare the decrypted document for display")?;
+        plain
+    };
+    Ok(Opened { doc, protection, bytes })
+}
+
+/// Read and parse the PDF at `path`. See [`open_bytes`].
+pub fn open(path: impl AsRef<Path>, password: Option<&str>) -> Result<Opened> {
     let path = path.as_ref();
-    Document::load(path).with_context(|| format!("couldn't read {} — is it a valid PDF?", path.display()))
+    let bytes = std::fs::read(path).with_context(|| format!("couldn't read {}", path.display()))?;
+    open_bytes(bytes, password).with_context(|| format!("couldn't open {}", path.display()))
+}
+
+/// Read the PDF at `path` without a password. Fails — never returns a
+/// locked shell — when the document needs one.
+pub fn load(path: impl AsRef<Path>) -> Result<Document> {
+    open(path, None).map(|o| o.doc)
 }
 
 /// Serialize `doc` and write it to `path` atomically: the bytes land in a
@@ -57,6 +201,8 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 pub struct DocInfo {
     pub pages: u32,
     pub version: String,
+    /// The file this document was read from was encrypted (whether or not it
+    /// needed a password). The in-memory document is decrypted either way.
     pub encrypted: bool,
 }
 
@@ -64,7 +210,7 @@ pub fn info(doc: &Document) -> DocInfo {
     DocInfo {
         pages: doc.get_pages().len() as u32,
         version: doc.version.clone(),
-        encrypted: doc.trailer.get(b"Encrypt").is_ok(),
+        encrypted: doc.is_encrypted() || doc.was_encrypted(),
     }
 }
 
@@ -810,5 +956,120 @@ mod tests {
         assert_eq!(arr.len(), 4);
         assert_eq!(arr[0].as_str().unwrap(), b"a.txt");
         assert_eq!(arr[2].as_str().unwrap(), b"b.txt");
+    }
+}
+
+#[cfg(test)]
+mod open_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn fixture(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures").join(name)
+    }
+
+    /// Fixtures made by a different producer (pypdf) from sample-a.pdf:
+    /// user password "open-sesame" where one is set, owner password
+    /// "owner-secret" on all of them.
+    const USER_PW: &str = "open-sesame";
+    const OWNER_PW: &str = "owner-secret";
+
+    #[test]
+    fn plain_pdf_opens_unprotected_with_its_own_bytes() {
+        let on_disk = std::fs::read(fixture("sample-a.pdf")).unwrap();
+        let o = open(fixture("sample-a.pdf"), None).unwrap();
+        assert_eq!(o.protection, Protection::None);
+        assert_eq!(o.bytes, on_disk);
+        assert!(!info(&o.doc).encrypted);
+    }
+
+    #[test]
+    fn owner_only_encryption_opens_without_a_password() {
+        for name in ["encrypted-owner-rc4.pdf", "encrypted-owner-aes256.pdf"] {
+            let o = open(fixture(name), None).unwrap();
+            assert_eq!(o.protection, Protection::Restricted, "{name}");
+            assert_eq!(info(&o.doc).pages, 5, "{name}");
+            assert!(info(&o.doc).encrypted, "{name}: info must say the file was encrypted");
+            assert!(extract_text(&o.doc, 1).unwrap().contains("sample-a"), "{name}");
+        }
+    }
+
+    #[test]
+    fn password_protected_pdf_never_opens_as_an_empty_shell() {
+        for name in ["encrypted-user-rc4.pdf", "encrypted-user-aes128.pdf", "encrypted-user-aes256.pdf"] {
+            let err = open(fixture(name), None).err().expect("must not open without the password");
+            assert_eq!(open_error(&err), Some(&OpenError::PasswordRequired), "{name}: {err:#}");
+            let err = load(fixture(name)).err().expect("load() must fail too");
+            assert_eq!(open_error(&err), Some(&OpenError::PasswordRequired), "{name}: {err:#}");
+        }
+    }
+
+    #[test]
+    fn wrong_password_is_reported_as_such() {
+        for name in ["encrypted-user-rc4.pdf", "encrypted-user-aes128.pdf", "encrypted-user-aes256.pdf"] {
+            let err = open(fixture(name), Some("not-the-password")).err().expect("wrong password must fail");
+            assert_eq!(open_error(&err), Some(&OpenError::WrongPassword), "{name}: {err:#}");
+        }
+    }
+
+    #[test]
+    fn the_open_password_opens_the_document() {
+        for name in ["encrypted-user-rc4.pdf", "encrypted-user-aes128.pdf", "encrypted-user-aes256.pdf"] {
+            let o = open(fixture(name), Some(USER_PW)).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            assert_eq!(o.protection, Protection::Password, "{name}");
+            assert_eq!(info(&o.doc).pages, 5, "{name}");
+            let text = extract_text(&o.doc, 3).unwrap();
+            assert!(text.contains("page 3"), "{name}: {text:?}");
+        }
+    }
+
+    /// With RC4 and AES-128 the library authenticates the owner password but
+    /// derives the wrong key from it, leaving unreadable content behind. That
+    /// must surface as an error, never as an "opened" document. AES-256
+    /// derives the key correctly and opens.
+    #[test]
+    fn the_owner_password_opens_correctly_or_is_refused() {
+        for name in ["encrypted-user-rc4.pdf", "encrypted-user-aes128.pdf"] {
+            let err = open(fixture(name), Some(OWNER_PW)).err().expect("garbage must not be returned as a document");
+            assert_eq!(open_error(&err), Some(&OpenError::NeedsOpenPassword), "{name}: {err:#}");
+        }
+        let o = open(fixture("encrypted-user-aes256.pdf"), Some(OWNER_PW)).unwrap();
+        assert_eq!(o.protection, Protection::Password);
+        assert!(extract_text(&o.doc, 3).unwrap().contains("page 3"));
+    }
+
+    #[test]
+    fn a_password_is_harmless_on_files_that_do_not_need_one() {
+        let o = open(fixture("sample-a.pdf"), Some("whatever")).unwrap();
+        assert_eq!(o.protection, Protection::None);
+        let o = open(fixture("encrypted-owner-aes256.pdf"), Some("whatever")).unwrap();
+        assert_eq!(o.protection, Protection::Restricted);
+    }
+
+    #[test]
+    fn decrypted_bytes_render_and_saved_copies_are_plain() {
+        for (name, pw) in [("encrypted-owner-aes256.pdf", None), ("encrypted-user-aes256.pdf", Some(USER_PW))] {
+            let mut o = open(fixture(name), pw).unwrap();
+            let on_disk = std::fs::read(fixture(name)).unwrap();
+            assert_ne!(o.bytes, on_disk, "{name}: render bytes must be the decrypted form");
+            let page = crate::render::render_page_rgba(&o.bytes, 1, 200).unwrap();
+            assert!(page.pixels.iter().any(|&b| b != 0), "{name}: page rendered blank");
+
+            let out = std::env::temp_dir().join(format!("pdfaxe-open-test-{name}"));
+            save(&mut o.doc, &out).unwrap();
+            let again = open(&out, None).unwrap();
+            assert_eq!(again.protection, Protection::None, "{name}: a saved copy is unprotected");
+            assert_eq!(info(&again.doc).pages, 5);
+            assert!(extract_text(&again.doc, 1).unwrap().contains("sample-a"));
+            let _ = std::fs::remove_file(out);
+        }
+    }
+
+    #[test]
+    fn garbage_is_an_error_not_a_panic() {
+        assert!(open_bytes(b"this is not a pdf".to_vec(), None).is_err());
+        assert!(open_bytes(Vec::new(), None).is_err());
+        assert!(open_bytes(b"%PDF-1.7
+%%EOF".to_vec(), None).is_err());
     }
 }

@@ -1,17 +1,20 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use pdfaxe_core::lopdf::Document;
 use pdfaxe_core::ops::all_pages;
 use pdfaxe_core::{
-    assemble, extract_text, images_to_pdf, info, load, page_numbers, parse_ranges, redact_pages,
-    rotate_pages, save, strip_metadata, watermark, PageSel, RedactOpts, RedactRect, StampOpts, StripReport,
+    assemble, extract_text, images_to_pdf, info, open, open_error, page_numbers, parse_ranges, redact_pages,
+    rotate_pages, save, strip_metadata, watermark, OpenError, Opened, PageSel, Protection, RedactOpts,
+    RedactRect, StampOpts, StripReport,
 };
 
 #[derive(Parser)]
 #[command(name = "pdfaxe", version, about = "PDFAxe — local, private PDF surgery. Nothing leaves your machine.")]
 struct Cli {
+    /// Password for an encrypted input PDF. Output is always an unprotected copy
+    #[arg(long, global = true, env = "PDFAXE_PASSWORD", hide_env_values = true, value_name = "PASSWORD")]
+    password: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
@@ -182,22 +185,58 @@ fn describe_strip(rep: &StripReport) -> String {
     if parts.is_empty() { "nothing to strip".to_owned() } else { parts.join(", ") }
 }
 
+/// Open an input PDF with the `--password`, if one was given. Encrypted
+/// inputs are announced on stderr: whatever is written from them is not
+/// encrypted, and nobody should find that out later.
+fn open_input(path: &Path, password: Option<&str>) -> Result<Opened> {
+    match open(path, password) {
+        Ok(opened) => {
+            if opened.protection != Protection::None {
+                eprintln!(
+                    "note: {} is encrypted; anything written from it is an unprotected copy",
+                    path.display()
+                );
+            }
+            Ok(opened)
+        }
+        Err(e) if open_error(&e) == Some(&OpenError::PasswordRequired) => {
+            Err(anyhow::anyhow!("{e:#} - pass it with --password <PASSWORD> or set PDFAXE_PASSWORD"))
+        }
+        Err(e) => Err(e),
+    }
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    let pw = cli.password.as_deref();
     match cli.command {
         Command::Info { file } => {
-            let doc = load(&file)?;
-            let i = info(&doc);
             println!("file:      {}", file.display());
-            println!("pages:     {}", i.pages);
-            println!("version:   {}", i.version);
-            println!("encrypted: {}", if i.encrypted { "yes" } else { "no" });
+            match open(&file, pw) {
+                Ok(opened) => {
+                    let i = info(&opened.doc);
+                    println!("pages:     {}", i.pages);
+                    println!("version:   {}", i.version);
+                    println!(
+                        "encrypted: {}",
+                        match opened.protection {
+                            Protection::None => "no",
+                            Protection::Restricted => "yes (opens without a password; its author restricted editing or printing)",
+                            Protection::Password => "yes (opened with the password)",
+                        }
+                    );
+                }
+                Err(e) if open_error(&e) == Some(&OpenError::PasswordRequired) => {
+                    println!("encrypted: yes (needs a password to open - pass --password to read more)");
+                }
+                Err(e) => return Err(e),
+            }
         }
         Command::Merge { out, inputs } => {
             anyhow::ensure!(inputs.len() >= 2, "need at least two input files");
             let mut parts = Vec::new();
             for path in &inputs {
-                let doc = load(path)?;
+                let doc = open_input(path, pw)?.doc;
                 let sels = all_pages(&doc);
                 parts.push((doc, sels));
             }
@@ -206,7 +245,7 @@ fn main() -> Result<()> {
             println!("merged {} files -> {} ({} pages)", inputs.len(), out.display(), info(&merged).pages);
         }
         Command::Extract { out, input, pages } => {
-            let doc = load(&input)?;
+            let doc = open_input(&input, pw)?.doc;
             let count = info(&doc).pages;
             let selected = parse_ranges(&pages, count)?;
             let sels: Vec<PageSel> = selected.iter().map(|&p| PageSel::plain(p)).collect();
@@ -217,7 +256,7 @@ fn main() -> Result<()> {
         }
         Command::Rotate { out, input, degrees, pages } => {
             anyhow::ensure!(degrees % 90 == 0, "degrees must be a multiple of 90");
-            let mut doc = load(&input)?;
+            let mut doc = open_input(&input, pw)?.doc;
             let count = info(&doc).pages;
             let selected = match pages {
                 Some(expr) => parse_ranges(&expr, count)?,
@@ -228,12 +267,14 @@ fn main() -> Result<()> {
             println!("rotated {} pages by {degrees}° -> {}", selected.len(), out.display());
         }
         Command::Text { input, page } => {
-            let doc = load(&input)?;
+            let doc = open_input(&input, pw)?.doc;
             println!("{}", extract_text(&doc, page)?);
         }
         Command::Render { input, out, page, pages, width } => {
-            // One read serves both the renderer and the page count.
-            let bytes = std::fs::read(&input)?;
+            // One read serves both the renderer and the page count; an
+            // encrypted input renders from its decrypted form.
+            let opened = open_input(&input, pw)?;
+            let bytes = opened.bytes;
             match pages {
                 None => {
                     let png = pdfaxe_core::render::render_page_png(&bytes, page, width)?;
@@ -241,7 +282,7 @@ fn main() -> Result<()> {
                     println!("rendered page {page} at {width}px -> {}", out.display());
                 }
                 Some(expr) => {
-                    let count = info(&Document::load_mem(&bytes)?).pages;
+                    let count = info(&opened.doc).pages;
                     let selected = parse_ranges(&expr, count)?;
                     let stem = out.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "page".into());
                     let dir = out.parent().map(PathBuf::from).unwrap_or_default();
@@ -262,7 +303,7 @@ fn main() -> Result<()> {
             println!("{} image(s) -> {} ({} pages)", inputs.len(), out.display(), info(&doc).pages);
         }
         Command::Runs { input, page } => {
-            let doc = load(&input)?;
+            let doc = open_input(&input, pw)?.doc;
             for (i, run) in pdfaxe_core::text::text_runs(&doc, page)?.iter().enumerate() {
                 let state = if run.editable {
                     "editable"
@@ -278,7 +319,7 @@ fn main() -> Result<()> {
             }
         }
         Command::EditText { input, out, find, replace, page } => {
-            let mut doc = load(&input)?;
+            let mut doc = open_input(&input, pw)?.doc;
             let pages: Vec<u32> = match page {
                 Some(p) => vec![p],
                 None => (1..=info(&doc).pages).collect(),
@@ -291,7 +332,7 @@ fn main() -> Result<()> {
             println!("replaced {total} occurrence(s) -> {}", out.display());
         }
         Command::Watermark { input, out, text, pages, size, alpha, angle, gray } => {
-            let mut doc = load(&input)?;
+            let mut doc = open_input(&input, pw)?.doc;
             let count = info(&doc).pages;
             let selected = match pages {
                 Some(expr) => parse_ranges(&expr, count)?,
@@ -303,7 +344,7 @@ fn main() -> Result<()> {
             println!("watermarked {} pages -> {}", selected.len(), out.display());
         }
         Command::PageNumbers { input, out, format, size } => {
-            let mut doc = load(&input)?;
+            let mut doc = open_input(&input, pw)?.doc;
             let opts = StampOpts { size, gray: 0.33, ..Default::default() };
             let total = page_numbers(&mut doc, &format, &opts)?;
             save(&mut doc, &out)?;
@@ -311,7 +352,7 @@ fn main() -> Result<()> {
         }
         Command::Redact { input, out, page, pages, rects, dpi, keep_metadata, keep_bookmarks } => {
             let boxes: Vec<RedactRect> = rects.iter().map(|s| parse_rect(s)).collect::<Result<_>>()?;
-            let mut doc = load(&input)?;
+            let mut doc = open_input(&input, pw)?.doc;
             let count = info(&doc).pages;
             let targets: Vec<u32> = match (page, pages) {
                 (Some(p), _) => vec![p],
@@ -343,7 +384,7 @@ fn main() -> Result<()> {
             }
         }
         Command::Scrub { input, out } => {
-            let mut doc = load(&input)?;
+            let mut doc = open_input(&input, pw)?.doc;
             let rep = strip_metadata(&mut doc);
             save(&mut doc, &out)?;
             println!("stripped {} -> {}", describe_strip(&rep), out.display());
