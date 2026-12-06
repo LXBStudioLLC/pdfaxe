@@ -12,3 +12,10 @@ anyhow = "1.0.103"
 eframe = "0.35.0"
 pdfaxe-core = { version = "0.2.0", path = "../pdfaxe-core" }
 rfd = "0.17.2"
+
+[dev-dependencies]
+egui_kittest = { version = "0.35", features = ["eframe"] }
+
+# `--cfg pdfaxe_shots` turns on the off-screen screenshot test (see src/tests.rs).
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(pdfaxe_shots)'] }

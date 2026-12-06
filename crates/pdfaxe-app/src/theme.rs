@@ -1,12 +1,18 @@
-//! PDFAxe visual theme — a native clone of the website's design language:
-//! slate neutrals, orange "axe" accent, white cards on a soft page background.
-//! Light is the default; dark mode mirrors the same hierarchy.
+//! PDFAxe visual theme - the brand's own colours: warm paper, near-black
+//! ink, and the red of the crossed axes. Light is the default; dark mode
+//! mirrors the same hierarchy.
 
 use eframe::egui::{self, Color32, CornerRadius, Stroke};
 
-pub const AXE_ORANGE: Color32 = Color32::from_rgb(0xEA, 0x58, 0x0C); // axe-600
-pub const AXE_ORANGE_BRIGHT: Color32 = Color32::from_rgb(0xF9, 0x73, 0x16); // axe-500
-pub const AXE_ORANGE_DEEP: Color32 = Color32::from_rgb(0xC2, 0x41, 0x0C); // axe-700
+/// Axe red, as on the logo and the website. For strokes, highlights and the
+/// wordmark - not for small text on white, where it is too light to read.
+pub const ACCENT: Color32 = Color32::from_rgb(0xE5, 0x31, 0x1B);
+/// Brighter red for highlights drawn on top of page content.
+pub const ACCENT_BRIGHT: Color32 = Color32::from_rgb(0xFF, 0x5F, 0x45);
+/// Deep red: button fills (white text reads at about 7:1) and small red text.
+pub const ACCENT_DEEP: Color32 = Color32::from_rgb(0xB1, 0x22, 0x0D);
+/// Darker still, for actions that destroy content.
+pub const DANGER: Color32 = Color32::from_rgb(0x7F, 0x16, 0x06);
 
 pub struct Palette {
     pub page_bg: Color32,
@@ -17,30 +23,34 @@ pub struct Palette {
     pub hover_bg: Color32,
     pub selected_bg: Color32,
     pub field_bg: Color32,
+    /// Error text that stays readable on `card_bg`.
+    pub error: Color32,
 }
 
 pub fn palette(dark: bool) -> Palette {
     if dark {
         Palette {
-            page_bg: Color32::from_rgb(0x0F, 0x17, 0x2A),  // slate-900
-            card_bg: Color32::from_rgb(0x1E, 0x29, 0x3B),  // slate-800
-            border: Color32::from_rgb(0x33, 0x41, 0x55),   // slate-700
-            text: Color32::from_rgb(0xF1, 0xF5, 0xF9),     // slate-100
-            text_weak: Color32::from_rgb(0x94, 0xA3, 0xB8), // slate-400
-            hover_bg: Color32::from_rgb(0x33, 0x41, 0x55),
-            selected_bg: Color32::from_rgb(0x7C, 0x2D, 0x12), // orange-900
-            field_bg: Color32::from_rgb(0x0B, 0x12, 0x20),
+            page_bg: Color32::from_rgb(0x11, 0x11, 0x14),
+            card_bg: Color32::from_rgb(0x1C, 0x1C, 0x21),
+            border: Color32::from_rgb(0x3A, 0x3A, 0x42),
+            text: Color32::from_rgb(0xF4, 0xF4, 0xF0),
+            text_weak: Color32::from_rgb(0xB8, 0xB8, 0xBF),
+            hover_bg: Color32::from_rgb(0x2E, 0x1A, 0x17),
+            selected_bg: Color32::from_rgb(0x5C, 0x1B, 0x10),
+            field_bg: Color32::from_rgb(0x0B, 0x0B, 0x0D),
+            error: ACCENT_BRIGHT,
         }
     } else {
         Palette {
-            page_bg: Color32::from_rgb(0xF8, 0xFA, 0xFC),  // slate-50
+            page_bg: Color32::from_rgb(0xFA, 0xFA, 0xF7),
             card_bg: Color32::WHITE,
-            border: Color32::from_rgb(0xE2, 0xE8, 0xF0),   // slate-200
-            text: Color32::from_rgb(0x0F, 0x17, 0x2A),     // slate-900
-            text_weak: Color32::from_rgb(0x64, 0x74, 0x8B), // slate-500
-            hover_bg: Color32::from_rgb(0xFF, 0xF7, 0xED), // axe-50
-            selected_bg: Color32::from_rgb(0xFF, 0xED, 0xD5), // axe-100
+            border: Color32::from_rgb(0xD9, 0xD9, 0xD1),
+            text: Color32::from_rgb(0x11, 0x11, 0x14),
+            text_weak: Color32::from_rgb(0x50, 0x4F, 0x48),
+            hover_bg: Color32::from_rgb(0xFD, 0xEE, 0xEB),
+            selected_bg: Color32::from_rgb(0xFA, 0xD9, 0xD3),
             field_bg: Color32::WHITE,
+            error: ACCENT_DEEP,
         }
     }
 }
@@ -54,11 +64,11 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     v.extreme_bg_color = p.field_bg;
     v.faint_bg_color = p.hover_bg;
     v.override_text_color = Some(p.text);
-    v.hyperlink_color = AXE_ORANGE;
+    v.hyperlink_color = if dark { ACCENT_BRIGHT } else { ACCENT_DEEP };
     v.selection.bg_fill = p.selected_bg;
-    v.selection.stroke = Stroke::new(1.0, AXE_ORANGE);
+    v.selection.stroke = Stroke::new(1.0, ACCENT);
 
-    let radius = CornerRadius::same(6);
+    let radius = CornerRadius::same(4);
     for w in [
         &mut v.widgets.noninteractive,
         &mut v.widgets.inactive,
@@ -78,11 +88,11 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
 
     v.widgets.hovered.weak_bg_fill = p.hover_bg;
     v.widgets.hovered.bg_fill = p.hover_bg;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, AXE_ORANGE_BRIGHT);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
 
     v.widgets.active.weak_bg_fill = p.selected_bg;
     v.widgets.active.bg_fill = p.selected_bg;
-    v.widgets.active.bg_stroke = Stroke::new(1.0, AXE_ORANGE);
+    v.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
 
     v.widgets.open.weak_bg_fill = p.hover_bg;
     v.widgets.open.bg_fill = p.card_bg;
@@ -91,19 +101,17 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     ctx.set_visuals(v);
 }
 
-/// White-on-orange primary action button, like the website's CTAs.
+/// White-on-red primary action button.
 pub fn primary_button(text: &str) -> egui::Button<'static> {
-    egui::Button::new(egui::RichText::new(text.to_owned()).color(Color32::WHITE).strong())
-        .fill(AXE_ORANGE)
+    egui::Button::new(egui::RichText::new(text.to_owned()).color(Color32::WHITE).strong()).fill(ACCENT_DEEP)
 }
 
-/// Deeper orange for actions that destroy content (burning redactions).
+/// Darker red for actions that destroy content (burning redactions).
 pub fn danger_button(text: &str) -> egui::Button<'static> {
-    egui::Button::new(egui::RichText::new(text.to_owned()).color(Color32::WHITE).strong())
-        .fill(AXE_ORANGE_DEEP)
+    egui::Button::new(egui::RichText::new(text.to_owned()).color(Color32::WHITE).strong()).fill(DANGER)
 }
 
-/// The PDF**Axe** wordmark as a two-color layout job.
+/// The PDF**Axe** wordmark as a two-colour layout job.
 pub fn wordmark(size: f32, text_color: Color32) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     let base = egui::TextFormat {
@@ -111,9 +119,9 @@ pub fn wordmark(size: f32, text_color: Color32) -> egui::text::LayoutJob {
         color: text_color,
         ..Default::default()
     };
-    let mut orange = base.clone();
-    orange.color = AXE_ORANGE;
+    let mut red = base.clone();
+    red.color = ACCENT;
     job.append("PDF", 0.0, base);
-    job.append("Axe", 0.0, orange);
+    job.append("Axe", 0.0, red);
     job
 }
