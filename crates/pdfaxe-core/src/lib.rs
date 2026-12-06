@@ -11,6 +11,7 @@ pub(crate) mod carry;
 pub(crate) mod fonts;
 pub mod forms;
 pub mod images;
+pub mod markup;
 pub(crate) mod metrics;
 pub mod ops;
 pub(crate) mod overlay;
@@ -32,6 +33,7 @@ pub use forms::{
     fill_form, flatten_form, form_fields, set_field, signature_count, FieldKind, FieldWidget, FormField,
 };
 pub use images::images_to_pdf;
+pub use markup::{add_image, add_ink, add_text, image_size, text_extent};
 pub use ranges::parse_ranges;
 pub use redact::{redact_page, redact_pages, RedactOpts, RedactRect, RedactReport};
 pub use scrub::{drop_outline_items_for_pages, strip_metadata, StripReport};

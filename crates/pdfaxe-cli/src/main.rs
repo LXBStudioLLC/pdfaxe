@@ -4,7 +4,7 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use pdfaxe_core::ops::all_pages;
 use pdfaxe_core::{
-    assemble, extract_text, flatten_form, form_fields, images_to_pdf, info, open, open_error, page_numbers,
+    add_image, add_text, assemble, extract_text, flatten_form, form_fields, images_to_pdf, info, open, open_error, page_numbers,
     parse_ranges, redact_pages, rotate_pages, save, set_field, strip_metadata, watermark, FieldKind, FormField,
     OpenError, Opened, PageSel, Protection, RedactOpts, RedactRect, StampOpts, StripReport,
 };
@@ -159,6 +159,41 @@ enum Command {
         #[arg(short, long)]
         out: PathBuf,
     },
+    /// Write text onto a page (it becomes part of the page, not a comment)
+    AddText {
+        input: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
+        #[arg(short, long, default_value_t = 1)]
+        page: u32,
+        /// The text; "\n" starts a new line
+        #[arg(short, long)]
+        text: String,
+        /// Top-left corner of the text, "x,y" in points from the bottom-left
+        /// of the page as displayed
+        #[arg(long, value_name = "X,Y")]
+        at: String,
+        #[arg(long, default_value_t = 12.0)]
+        size: f32,
+        /// Text colour as RRGGBB
+        #[arg(long, default_value = "000000")]
+        color: String,
+    },
+    /// Place a PNG or JPEG on a page - a scanned signature, a stamp, a logo.
+    /// Transparent parts of a PNG stay transparent
+    AddImage {
+        input: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
+        #[arg(short, long, default_value_t = 1)]
+        page: u32,
+        #[arg(short, long)]
+        image: PathBuf,
+        /// Box to fill, "x,y,w,h" in points from the bottom-left of the page
+        /// as displayed
+        #[arg(long, value_name = "X,Y,W,H")]
+        rect: String,
+    },
     /// List a form's fields: name, type, current value and choices
     Fields {
         input: PathBuf,
@@ -186,6 +221,13 @@ enum Command {
         #[arg(short, long)]
         out: PathBuf,
     },
+}
+
+fn parse_colour(s: &str) -> Result<[f32; 3]> {
+    let hex = s.trim().trim_start_matches('#');
+    anyhow::ensure!(hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()), "--color wants RRGGBB (got {s:?})");
+    let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).map(|v| f32::from(v) / 255.0);
+    Ok([channel(0)?, channel(2)?, channel(4)?])
 }
 
 fn kind_name(kind: FieldKind) -> &'static str {
@@ -467,6 +509,25 @@ fn main() -> Result<()> {
             let rep = strip_metadata(&mut doc);
             save(&mut doc, &out)?;
             println!("stripped {} -> {}", describe_strip(&rep), out.display());
+        }
+        Command::AddText { input, out, page, text, at, size, color } => {
+            let point: Vec<f32> = at.split(',').map(|p| p.trim().parse::<f32>()).collect::<Result<_, _>>()?;
+            anyhow::ensure!(point.len() == 2, "--at wants exactly x,y (got {at:?})");
+            let mut doc = open_input(&input, pw)?.doc;
+            let text = text.replace("\\n", "\n");
+            let stand_in = add_text(&mut doc, page, (point[0], point[1]), &text, size, parse_colour(&color)?)?;
+            save(&mut doc, &out)?;
+            println!("added text to page {page} -> {}", out.display());
+            if let Some(font) = stand_in {
+                println!("  embedded {font} for characters Helvetica does not have");
+            }
+        }
+        Command::AddImage { input, out, page, image, rect } => {
+            let area = parse_rect(&rect)?;
+            let mut doc = open_input(&input, pw)?.doc;
+            add_image(&mut doc, page, &image, (area.x, area.y, area.w, area.h))?;
+            save(&mut doc, &out)?;
+            println!("placed {} on page {page} -> {}", image.display(), out.display());
         }
         Command::Fields { input, json } => {
             let doc = open_input(&input, pw)?.doc;

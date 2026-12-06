@@ -20,7 +20,7 @@ struct PdfImage {
 }
 
 /// Parse a JPEG's SOF header for dimensions and component count.
-fn jpeg_info(bytes: &[u8]) -> Option<(u32, u32, u8)> {
+pub(crate) fn jpeg_info(bytes: &[u8]) -> Option<(u32, u32, u8)> {
     if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
         return None;
     }
