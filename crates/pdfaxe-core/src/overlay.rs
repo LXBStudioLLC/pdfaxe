@@ -122,7 +122,9 @@ pub(crate) fn add_page_resource(
 pub(crate) fn free_resource_name(doc: &Document, page_id: ObjectId, category: &str, stem: &str) -> Vec<u8> {
     let taken: Vec<Vec<u8>> = resolve_inherited(doc, page_id, b"Resources")
         .and_then(|o| resolve(doc, &o).as_dict().ok().cloned())
-        .and_then(|res| res.get(category.as_bytes()).ok().and_then(|o| resolve(doc, o).as_dict().ok().cloned()))
+        .and_then(|res| {
+            res.get(category.as_bytes()).ok().and_then(|o| resolve(doc, o).as_dict().ok().cloned())
+        })
         .map(|d| d.iter().map(|(k, _)| k.clone()).collect())
         .unwrap_or_default();
     (1u32..)

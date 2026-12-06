@@ -47,7 +47,9 @@ pub enum OpenError {
     /// from it is wrong. Unreadable content is refused, never shown as a
     /// document. (With the current PDF library the owner password opens RC4,
     /// AES-128 and AES-256 files correctly; this stays as the safety net.)
-    #[error("that is this PDF's owner (permissions) password — PDFAxe needs the password that opens the document")]
+    #[error(
+        "that is this PDF's owner (permissions) password — PDFAxe needs the password that opens the document"
+    )]
     NeedsOpenPassword,
     #[error("this PDF is encrypted in a way PDFAxe cannot read ({0})")]
     UnsupportedEncryption(String),
@@ -85,9 +87,10 @@ fn load_mem(bytes: &[u8], password: Option<&str>) -> Result<Document> {
     match Document::load_mem_with_options(bytes, load_options(password)) {
         Ok(doc) => Ok(doc),
         Err(lopdf::Error::InvalidPassword) => Err(OpenError::WrongPassword.into()),
-        Err(lopdf::Error::UnsupportedSecurityHandler(name)) => {
-            Err(OpenError::UnsupportedEncryption(format!("security handler {}", String::from_utf8_lossy(&name))).into())
-        }
+        Err(lopdf::Error::UnsupportedSecurityHandler(name)) => Err(OpenError::UnsupportedEncryption(
+            format!("security handler {}", String::from_utf8_lossy(&name)),
+        )
+        .into()),
         Err(lopdf::Error::Decryption(e)) => Err(match e {
             lopdf::encryption::DecryptionError::IncorrectPassword => OpenError::WrongPassword,
             other => OpenError::UnsupportedEncryption(other.to_string()),
@@ -277,10 +280,16 @@ fn page_box(doc: &Document, page_id: ObjectId, key: &[u8]) -> Option<(f32, f32, 
             },
             _ => None,
         })
-        .map(|a| a.iter().filter_map(|o| num(match o {
-            Object::Reference(id) => doc.get_object(*id).unwrap_or(o),
-            other => other,
-        })).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|o| {
+                    num(match o {
+                        Object::Reference(id) => doc.get_object(*id).unwrap_or(o),
+                        other => other,
+                    })
+                })
+                .collect()
+        })
         .unwrap_or_default();
     if nums.len() != 4 {
         return None;
@@ -396,13 +405,7 @@ impl PageView {
 /// The display geometry of a page given its object id.
 pub fn page_view_for(doc: &Document, page_id: ObjectId) -> PageView {
     let (x0, y0, x1, y1) = page_visible_box(doc, page_id);
-    PageView {
-        x0,
-        y0,
-        w: (x1 - x0).max(1.0),
-        h: (y1 - y0).max(1.0),
-        rotate: page_rotation(doc, page_id),
-    }
+    PageView { x0, y0, w: (x1 - x0).max(1.0), h: (y1 - y0).max(1.0), rotate: page_rotation(doc, page_id) }
 }
 
 /// The display geometry of one page (1-based).
@@ -448,11 +451,7 @@ pub fn resolve_inherited(doc: &Document, page_id: ObjectId, key: &[u8]) -> Optio
 }
 
 fn dict_type(obj: &Object) -> Option<Vec<u8>> {
-    obj.as_dict()
-        .ok()
-        .and_then(|d| d.get(b"Type").ok())
-        .and_then(|t| t.as_name().ok())
-        .map(|n| n.to_vec())
+    obj.as_dict().ok().and_then(|d| d.get(b"Type").ok()).and_then(|t| t.as_name().ok()).map(|n| n.to_vec())
 }
 
 /// Rebuild a document from an ordered list of source pages — the single
@@ -498,9 +497,9 @@ pub fn assemble(parts: Vec<(Document, Vec<PageSel>)>) -> Result<Document> {
         let mut kept_here: Vec<ObjectId> = Vec::with_capacity(sels.len());
 
         for sel in &sels {
-            let &page_id = page_map
-                .get(&sel.page)
-                .ok_or_else(|| anyhow!("page {} out of range (document has {} pages)", sel.page, page_map.len()))?;
+            let &page_id = page_map.get(&sel.page).ok_or_else(|| {
+                anyhow!("page {} out of range (document has {} pages)", sel.page, page_map.len())
+            })?;
             let mut dict = doc
                 .get_object(page_id)
                 .map_err(|e| anyhow!("bad page object: {e}"))?
@@ -509,10 +508,10 @@ pub fn assemble(parts: Vec<(Document, Vec<PageSel>)>) -> Result<Document> {
                 .clone();
 
             for key in INHERITABLE {
-                if dict.get(key).is_err() {
-                    if let Some(v) = inherited(&doc.objects, page_id, key) {
-                        dict.set(key.to_vec(), v);
-                    }
+                if dict.get(key).is_err()
+                    && let Some(v) = inherited(&doc.objects, page_id, key)
+                {
+                    dict.set(key.to_vec(), v);
                 }
             }
             if sel.extra_rotation != 0 {
@@ -577,20 +576,23 @@ pub fn assemble(parts: Vec<(Document, Vec<PageSel>)>) -> Result<Document> {
     let mut alloc = carry::IdAlloc::new(max_id);
     carry::carry_catalog_extras(&mut out.objects, &mut catalog, &sources);
     let removed_annots = {
-        let removed: Vec<&Dictionary> =
-            removed_pages.iter().filter_map(|id| out.objects.get(id).and_then(|o| o.as_dict().ok())).collect();
+        let removed: Vec<&Dictionary> = removed_pages
+            .iter()
+            .filter_map(|id| out.objects.get(id).and_then(|o| o.as_dict().ok()))
+            .collect();
         carry::annotation_ids(&out.objects, removed.into_iter())
     };
-    let survivors =
-        carry::Survivors { annots: &kept_annots, removed_annots: &removed_annots, removed_pages: &removed_pages };
+    let survivors = carry::Survivors {
+        annots: &kept_annots,
+        removed_annots: &removed_annots,
+        removed_pages: &removed_pages,
+    };
     carry::carry_acroform(&mut out.objects, &mut catalog, &sources, &survivors, single_identity, &mut alloc);
     carry::carry_outlines(&mut out.objects, &mut catalog, &sources, &kept_pages, &mut alloc);
     carry::carry_embedded_files(&mut out.objects, &mut catalog, &sources, &mut alloc);
     carry::carry_open_action(&mut out.objects, &mut catalog, &sources, &kept_pages);
-    if single_identity {
-        if let Some(labels) = sources[0].catalog.get(b"PageLabels").ok().cloned() {
-            catalog.set("PageLabels", labels);
-        }
+    if single_identity && let Some(labels) = sources[0].catalog.get(b"PageLabels").ok().cloned() {
+        catalog.set("PageLabels", labels);
     }
     carry::sanitize_page_links(&mut out.objects, &sources, &kept_pages);
     if let Some(info) = sources.iter().find_map(|s| s.info.clone()) {
@@ -620,9 +622,7 @@ pub fn rotate_pages(doc: &mut Document, pages: &[u32], delta: i64) -> Result<()>
     let page_map = doc.get_pages();
     for p in pages {
         let &id = page_map.get(p).ok_or_else(|| anyhow!("page {p} out of range"))?;
-        let current = inherited(&doc.objects, id, b"Rotate")
-            .and_then(|o| o.as_i64().ok())
-            .unwrap_or(0);
+        let current = inherited(&doc.objects, id, b"Rotate").and_then(|o| o.as_i64().ok()).unwrap_or(0);
         let dict = doc
             .get_object_mut(id)
             .map_err(|e| anyhow!("bad page object: {e}"))?
@@ -669,7 +669,13 @@ mod tests {
                 .and_then(|t| t.as_str().ok())
                 .map(|s| String::from_utf8_lossy(s).into_owned())
                 .unwrap_or_default();
-            let full = if prefix.is_empty() { name } else if name.is_empty() { prefix.to_owned() } else { format!("{prefix}.{name}") };
+            let full = if prefix.is_empty() {
+                name
+            } else if name.is_empty() {
+                prefix.to_owned()
+            } else {
+                format!("{prefix}.{name}")
+            };
             match d.get(b"Kids") {
                 Ok(Object::Array(kids)) => {
                     for k in kids {
@@ -748,10 +754,7 @@ mod tests {
     #[test]
     fn reorder_and_rotate_via_assemble() {
         let a = load(fixture("sample-a.pdf")).unwrap();
-        let sels = vec![
-            PageSel { page: 5, extra_rotation: 90 },
-            PageSel::plain(1),
-        ];
+        let sels = vec![PageSel { page: 5, extra_rotation: 90 }, PageSel::plain(1)];
         let mut doc = assemble(vec![(a, sels)]).unwrap();
         let out = tmp("pdfaxe-test-reorder.pdf");
         save(&mut doc, &out).unwrap();
@@ -818,10 +821,17 @@ mod tests {
         for rot in [0, 90, 180, 270] {
             let v = PageView { rotate: rot, ..v };
             let (dw, dh) = v.display_size();
-            if rot % 180 == 0 { assert_eq!((dw, dh), (400.0, 600.0)) } else { assert_eq!((dw, dh), (600.0, 400.0)) }
+            if rot % 180 == 0 {
+                assert_eq!((dw, dh), (400.0, 600.0))
+            } else {
+                assert_eq!((dw, dh), (600.0, 400.0))
+            }
             for (ux, uy) in [(100.0, 50.0), (500.0, 650.0), (250.0, 300.0), (123.0, 456.0)] {
                 let (dx, dy) = v.to_display(ux, uy);
-                assert!(dx >= -0.001 && dx <= dw + 0.001 && dy >= -0.001 && dy <= dh + 0.001, "rot {rot}: ({dx},{dy}) outside display");
+                assert!(
+                    dx >= -0.001 && dx <= dw + 0.001 && dy >= -0.001 && dy <= dh + 0.001,
+                    "rot {rot}: ({dx},{dy}) outside display"
+                );
                 let (bx, by) = v.from_display(dx, dy);
                 assert!((bx - ux).abs() < 1e-3 && (by - uy).abs() < 1e-3, "rot {rot}: round trip failed");
             }
@@ -839,8 +849,14 @@ mod tests {
         let pages = doc.get_pages();
         let p1 = pages[&1];
         let page = doc.get_object_mut(p1).unwrap().as_dict_mut().unwrap();
-        page.set("MediaBox", vec![Object::Integer(100), Object::Integer(100), Object::Integer(700), Object::Integer(900)]);
-        page.set("CropBox", vec![Object::Integer(150), Object::Integer(120), Object::Integer(650), Object::Integer(880)]);
+        page.set(
+            "MediaBox",
+            vec![Object::Integer(100), Object::Integer(100), Object::Integer(700), Object::Integer(900)],
+        );
+        page.set(
+            "CropBox",
+            vec![Object::Integer(150), Object::Integer(120), Object::Integer(650), Object::Integer(880)],
+        );
         page.set("Rotate", Object::Integer(90));
         let v = page_view(&doc, 1).unwrap();
         assert_eq!((v.x0, v.y0, v.w, v.h, v.rotate), (150.0, 120.0, 500.0, 760.0, 90));
@@ -849,7 +865,12 @@ mod tests {
         let mut buf = Vec::new();
         doc.save_to(&mut buf).unwrap();
         let img = crate::render::render_page_rgba(&buf, 1, 400).unwrap();
-        assert!((img.point_width - 760.0).abs() < 0.5 && (img.point_height - 500.0).abs() < 0.5, "renderer dims {}x{}", img.point_width, img.point_height);
+        assert!(
+            (img.point_width - 760.0).abs() < 0.5 && (img.point_height - 500.0).abs() < 0.5,
+            "renderer dims {}x{}",
+            img.point_width,
+            img.point_height
+        );
     }
 
     #[test]
@@ -860,7 +881,10 @@ mod tests {
         // Give it Info + XMP so we can watch them survive.
         let info_id = src.add_object(dictionary! { "Title" => Object::string_literal("Quarterly Form"), "Author" => Object::string_literal("Someone") });
         src.trailer.set("Info", Object::Reference(info_id));
-        let xmp = src.add_object(lopdf::Stream::new(dictionary! { "Type" => "Metadata", "Subtype" => "XML" }, b"<x:xmpmeta/>".to_vec()));
+        let xmp = src.add_object(lopdf::Stream::new(
+            dictionary! { "Type" => "Metadata", "Subtype" => "XML" },
+            b"<x:xmpmeta/>".to_vec(),
+        ));
         let root = src.trailer.get(b"Root").unwrap().as_reference().unwrap();
         src.get_dictionary_mut(root).unwrap().set("Metadata", Object::Reference(xmp));
 
@@ -915,15 +939,22 @@ mod tests {
         assert_eq!(re.get_pages().len(), 1);
         let names = field_names(&re);
         assert_eq!(names.len(), 3, "the page-2 field must be filtered out: {names:?}");
-        for (_, obj) in &re.objects {
+        for obj in re.objects.values() {
             if let Object::Stream(s) = obj {
                 let data = s.decompressed_content().unwrap_or_else(|_| s.content.clone());
-                assert!(!data.windows(14).any(|w| w == b"SECRET-CODE-42" || w == b"5345435245542D"), "dropped page content leaked");
+                assert!(
+                    !data.windows(14).any(|w| w == b"SECRET-CODE-42" || w == b"5345435245542D"),
+                    "dropped page content leaked"
+                );
             }
-            if let Ok(d) = obj.as_dict() {
-                if let Ok(v) = d.get(b"V") {
-                    assert_ne!(v.as_str().ok(), Some(&b"ONLY-ON-PAGE-TWO"[..]), "dropped page's field value leaked");
-                }
+            if let Ok(d) = obj.as_dict()
+                && let Ok(v) = d.get(b"V")
+            {
+                assert_ne!(
+                    v.as_str().ok(),
+                    Some(&b"ONLY-ON-PAGE-TWO"[..]),
+                    "dropped page's field value leaked"
+                );
             }
         }
     }
@@ -937,23 +968,32 @@ mod tests {
         let item1 = src.new_object_id();
         let item3 = src.new_object_id();
         let outlines = src.new_object_id();
-        src.objects.insert(item1, Object::Dictionary(dictionary! {
-            "Title" => Object::string_literal("One"), "Parent" => Object::Reference(outlines),
-            "Next" => Object::Reference(item3),
-            "Dest" => vec![Object::Reference(p1), Object::Name(b"Fit".to_vec())],
-        }));
-        src.objects.insert(item3, Object::Dictionary(dictionary! {
-            "Title" => Object::string_literal("Three"), "Parent" => Object::Reference(outlines),
-            "Prev" => Object::Reference(item1),
-            "Dest" => Object::Name(b"chapter3".to_vec()),
-        }));
+        src.objects.insert(
+            item1,
+            Object::Dictionary(dictionary! {
+                "Title" => Object::string_literal("One"), "Parent" => Object::Reference(outlines),
+                "Next" => Object::Reference(item3),
+                "Dest" => vec![Object::Reference(p1), Object::Name(b"Fit".to_vec())],
+            }),
+        );
+        src.objects.insert(
+            item3,
+            Object::Dictionary(dictionary! {
+                "Title" => Object::string_literal("Three"), "Parent" => Object::Reference(outlines),
+                "Prev" => Object::Reference(item1),
+                "Dest" => Object::Name(b"chapter3".to_vec()),
+            }),
+        );
         src.objects.insert(outlines, Object::Dictionary(dictionary! {
             "Type" => "Outlines", "First" => Object::Reference(item1), "Last" => Object::Reference(item3), "Count" => 2,
         }));
         let root = src.trailer.get(b"Root").unwrap().as_reference().unwrap();
         let cat = src.get_dictionary_mut(root).unwrap();
         cat.set("Outlines", Object::Reference(outlines));
-        cat.set("Dests", dictionary! { "chapter3" => vec![Object::Reference(p3), Object::Name(b"Fit".to_vec())] });
+        cat.set(
+            "Dests",
+            dictionary! { "chapter3" => vec![Object::Reference(p3), Object::Name(b"Fit".to_vec())] },
+        );
 
         // Keep pages 1 and 2 only.
         let mut out = assemble(vec![(src, vec![PageSel::plain(1), PageSel::plain(2)])]).unwrap();
@@ -969,11 +1009,15 @@ mod tests {
         let next = one.get(b"Next").unwrap().as_reference().unwrap();
         let three = re.get_dictionary(next).unwrap();
         assert_eq!(three.get(b"Title").unwrap().as_str().unwrap(), b"Three");
-        assert!(three.get(b"Dest").is_err() && three.get(b"A").is_err(), "a bookmark to a dropped page must go inert");
+        assert!(
+            three.get(b"Dest").is_err() && three.get(b"A").is_err(),
+            "a bookmark to a dropped page must go inert"
+        );
         assert_eq!(ol.get(b"Count").unwrap().as_i64().unwrap(), 2);
         // ...and page 3's content didn't ride along via the bookmark.
         assert_eq!(re.get_pages().len(), 2);
-        let dropped_page_dicts = re.objects.values().filter(|o| dict_type(o).as_deref() == Some(b"Page")).count();
+        let dropped_page_dicts =
+            re.objects.values().filter(|o| dict_type(o).as_deref() == Some(b"Page")).count();
         assert_eq!(dropped_page_dicts, 2);
     }
 
@@ -983,14 +1027,18 @@ mod tests {
             let p1 = doc.get_pages()[&1];
             let item = doc.new_object_id();
             let ol = doc.new_object_id();
-            doc.objects.insert(item, Object::Dictionary(dictionary! {
-                "Title" => Object::string_literal(title), "Parent" => Object::Reference(ol),
-                "Dest" => vec![Object::Reference(p1), Object::Name(b"Fit".to_vec())],
-            }));
+            doc.objects.insert(
+                item,
+                Object::Dictionary(dictionary! {
+                    "Title" => Object::string_literal(title), "Parent" => Object::Reference(ol),
+                    "Dest" => vec![Object::Reference(p1), Object::Name(b"Fit".to_vec())],
+                }),
+            );
             doc.objects.insert(ol, Object::Dictionary(dictionary! {
                 "Type" => "Outlines", "First" => Object::Reference(item), "Last" => Object::Reference(item), "Count" => 1,
             }));
-            let ef = doc.add_object(lopdf::Stream::new(dictionary! { "Type" => "EmbeddedFile" }, b"hello".to_vec()));
+            let ef = doc
+                .add_object(lopdf::Stream::new(dictionary! { "Type" => "EmbeddedFile" }, b"hello".to_vec()));
             let fs = doc.add_object(dictionary! {
                 "Type" => "Filespec", "F" => Object::string_literal(file), "UF" => Object::string_literal(file),
                 "EF" => dictionary! { "F" => Object::Reference(ef) },
@@ -1015,7 +1063,10 @@ mod tests {
         let last = re.get_dictionary(ol.get(b"Last").unwrap().as_reference().unwrap()).unwrap();
         assert_eq!(first.get(b"Title").unwrap().as_str().unwrap(), b"Doc A");
         assert_eq!(last.get(b"Title").unwrap().as_str().unwrap(), b"Doc B");
-        assert_eq!(first.get(b"Next").unwrap().as_reference().unwrap(), ol.get(b"Last").unwrap().as_reference().unwrap());
+        assert_eq!(
+            first.get(b"Next").unwrap().as_reference().unwrap(),
+            ol.get(b"Last").unwrap().as_reference().unwrap()
+        );
         // Doc B's bookmark points at the merged page 6 (B's first page).
         let dest = last.get(b"Dest").unwrap().as_array().unwrap();
         assert_eq!(dest[0].as_reference().unwrap(), re.get_pages()[&6]);
@@ -1069,7 +1120,7 @@ mod open_tests {
         for name in ["encrypted-user-rc4.pdf", "encrypted-user-aes128.pdf", "encrypted-user-aes256.pdf"] {
             let err = open(fixture(name), None).err().expect("must not open without the password");
             assert_eq!(open_error(&err), Some(&OpenError::PasswordRequired), "{name}: {err:#}");
-            let err = load(fixture(name)).err().expect("load() must fail too");
+            let err = load(fixture(name)).expect_err("load() must fail too");
             assert_eq!(open_error(&err), Some(&OpenError::PasswordRequired), "{name}: {err:#}");
         }
     }
@@ -1118,7 +1169,8 @@ mod open_tests {
 
     #[test]
     fn decrypted_bytes_render_and_saved_copies_are_plain() {
-        for (name, pw) in [("encrypted-owner-aes256.pdf", None), ("encrypted-user-aes256.pdf", Some(USER_PW))] {
+        for (name, pw) in [("encrypted-owner-aes256.pdf", None), ("encrypted-user-aes256.pdf", Some(USER_PW))]
+        {
             let mut o = open(fixture(name), pw).unwrap();
             let on_disk = std::fs::read(fixture(name)).unwrap();
             assert_ne!(o.bytes, on_disk, "{name}: render bytes must be the decrypted form");
@@ -1139,7 +1191,12 @@ mod open_tests {
     fn garbage_is_an_error_not_a_panic() {
         assert!(open_bytes(b"this is not a pdf".to_vec(), None).is_err());
         assert!(open_bytes(Vec::new(), None).is_err());
-        assert!(open_bytes(b"%PDF-1.7
-%%EOF".to_vec(), None).is_err());
+        assert!(open_bytes(
+            b"%PDF-1.7
+%%EOF"
+                .to_vec(),
+            None
+        )
+        .is_err());
     }
 }

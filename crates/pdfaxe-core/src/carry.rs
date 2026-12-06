@@ -110,17 +110,22 @@ fn reference(o: &Object) -> Option<ObjectId> {
 }
 
 /// Flatten a name tree (PDF 7.9.6) into (key, value) leaves.
-pub(crate) fn name_tree_leaves(objects: &Objects, node: &Object, out: &mut Vec<(Vec<u8>, Object)>, depth: u8) {
+pub(crate) fn name_tree_leaves(
+    objects: &Objects,
+    node: &Object,
+    out: &mut Vec<(Vec<u8>, Object)>,
+    depth: u8,
+) {
     if depth > 32 {
         return;
     }
     let Some(d) = dict_of(objects, node) else { return };
     if let Some(names) = d.get(b"Names").ok().and_then(|n| array_of(objects, n)) {
         for pair in names.chunks(2) {
-            if let [k, v] = pair {
-                if let Ok(key) = resolve(objects, k).as_str() {
-                    out.push((key.to_vec(), v.clone()));
-                }
+            if let [k, v] = pair
+                && let Ok(key) = resolve(objects, k).as_str()
+            {
+                out.push((key.to_vec(), v.clone()));
             }
         }
     }
@@ -140,13 +145,13 @@ pub(crate) fn named_dests_of(objects: &Objects, catalog: &Dictionary) -> HashMap
             out.insert(k.clone(), v.clone());
         }
     }
-    if let Some(names) = catalog.get(b"Names").ok().and_then(|n| dict_of(objects, n)) {
-        if let Ok(tree) = names.get(b"Dests") {
-            let mut leaves = Vec::new();
-            name_tree_leaves(objects, tree, &mut leaves, 0);
-            for (k, v) in leaves {
-                out.entry(k).or_insert(v);
-            }
+    if let Some(names) = catalog.get(b"Names").ok().and_then(|n| dict_of(objects, n))
+        && let Ok(tree) = names.get(b"Dests")
+    {
+        let mut leaves = Vec::new();
+        name_tree_leaves(objects, tree, &mut leaves, 0);
+        for (k, v) in leaves {
+            out.entry(k).or_insert(v);
         }
     }
     out
@@ -177,8 +182,12 @@ pub(crate) fn explicit_dest(
             }
             Some(a)
         }
-        Object::Name(n) => explicit_dest(objects, named.get(n.as_slice())?, &HashMap::new(), pages, depth + 1),
-        Object::String(s, _) => explicit_dest(objects, named.get(s.as_slice())?, &HashMap::new(), pages, depth + 1),
+        Object::Name(n) => {
+            explicit_dest(objects, named.get(n.as_slice())?, &HashMap::new(), pages, depth + 1)
+        }
+        Object::String(s, _) => {
+            explicit_dest(objects, named.get(s.as_slice())?, &HashMap::new(), pages, depth + 1)
+        }
         Object::Dictionary(d) => explicit_dest(objects, d.get(b"D").ok()?, named, pages, depth + 1),
         Object::Stream(s) => explicit_dest(objects, s.dict.get(b"D").ok()?, named, pages, depth + 1),
         Object::Reference(id) => explicit_dest(objects, objects.get(id)?, named, pages, depth + 1),
@@ -303,7 +312,13 @@ pub(crate) fn outline_children(objects: &Objects, node: ObjectId) -> Vec<ObjectI
 
 /// Every item under a node, depth-first.
 pub(crate) fn outline_items(objects: &Objects, node: ObjectId) -> Vec<ObjectId> {
-    fn walk(objects: &Objects, node: ObjectId, out: &mut Vec<ObjectId>, seen: &mut HashSet<ObjectId>, depth: u16) {
+    fn walk(
+        objects: &Objects,
+        node: ObjectId,
+        out: &mut Vec<ObjectId>,
+        seen: &mut HashSet<ObjectId>,
+        depth: u16,
+    ) {
         if depth > 256 {
             return;
         }
@@ -431,7 +446,10 @@ pub(crate) fn carry_outlines(
 // ----- forms -------------------------------------------------------------
 
 /// Ids of every indirect annotation on the given page dictionaries.
-pub(crate) fn annotation_ids<'a>(objects: &Objects, pages: impl Iterator<Item = &'a Dictionary>) -> HashSet<ObjectId> {
+pub(crate) fn annotation_ids<'a>(
+    objects: &Objects,
+    pages: impl Iterator<Item = &'a Dictionary>,
+) -> HashSet<ObjectId> {
     let mut out = HashSet::new();
     for page in pages {
         if let Some(annots) = page.get(b"Annots").ok().and_then(|a| array_of(objects, a)) {
@@ -543,20 +561,20 @@ pub(crate) fn carry_acroform(
                 ) {
                     merge_resources(objects, &mut ours, &theirs);
                     b.set("DR", Object::Dictionary(ours));
-                } else if let Some(theirs) = acro.get(b"DR").ok().cloned() {
-                    if b.get(b"DR").is_err() {
-                        b.set("DR", theirs);
-                    }
+                } else if let Some(theirs) = acro.get(b"DR").ok().cloned()
+                    && b.get(b"DR").is_err()
+                {
+                    b.set("DR", theirs);
                 }
             }
         }
         need_app |= acro.get(b"NeedAppearances").ok().and_then(|o| o.as_bool().ok()).unwrap_or(false);
         if let Some(fs) = acro.get(b"Fields").ok().and_then(|f| array_of(objects, f)) {
             for f in fs {
-                if let Object::Reference(id) = f {
-                    if keep_field(objects, id, kept, &mut kept_ids, 0) {
-                        fields.push(f);
-                    }
+                if let Object::Reference(id) = f
+                    && keep_field(objects, id, kept, &mut kept_ids, 0)
+                {
+                    fields.push(f);
                 }
             }
         }
@@ -572,10 +590,8 @@ pub(crate) fn carry_acroform(
     if need_app {
         acro.set("NeedAppearances", Object::Boolean(true));
     }
-    let co: Vec<Object> = co
-        .into_iter()
-        .filter(|o| matches!(o, Object::Reference(id) if kept_ids.contains(id)))
-        .collect();
+    let co: Vec<Object> =
+        co.into_iter().filter(|o| matches!(o, Object::Reference(id) if kept_ids.contains(id))).collect();
     if co.is_empty() {
         acro.remove(b"CO");
     } else {
@@ -611,7 +627,9 @@ pub(crate) fn carry_catalog_extras(objects: &mut Objects, catalog: &mut Dictiona
     let mut ocgs: Vec<Object> = Vec::new();
     let mut seen: HashSet<ObjectId> = HashSet::new();
     for src in sources {
-        let Some(d) = src.catalog.get(b"OCProperties").ok().and_then(|o| dict_of(objects, o)) else { continue };
+        let Some(d) = src.catalog.get(b"OCProperties").ok().and_then(|o| dict_of(objects, o)) else {
+            continue;
+        };
         if ocp.is_none() {
             ocp = Some(d.clone());
         }
@@ -707,7 +725,11 @@ pub(crate) fn carry_open_action(
 
 /// Link annotations on kept pages: named destinations become explicit,
 /// links to dropped pages lose their target.
-pub(crate) fn sanitize_page_links(objects: &mut Objects, sources: &[SourceMeta], kept_pages: &HashSet<ObjectId>) {
+pub(crate) fn sanitize_page_links(
+    objects: &mut Objects,
+    sources: &[SourceMeta],
+    kept_pages: &HashSet<ObjectId>,
+) {
     for src in sources {
         for &page_id in &src.kept {
             let Some(page) = objects.get(&page_id).and_then(|o| o.as_dict().ok()).cloned() else { continue };
@@ -717,7 +739,9 @@ pub(crate) fn sanitize_page_links(objects: &mut Objects, sources: &[SourceMeta],
             let mut array_changed = false;
             for (i, a) in annots.iter().enumerate() {
                 let (annot_id, dict) = match a {
-                    Object::Reference(id) => (Some(*id), objects.get(id).and_then(|o| o.as_dict().ok()).cloned()),
+                    Object::Reference(id) => {
+                        (Some(*id), objects.get(id).and_then(|o| o.as_dict().ok()).cloned())
+                    }
                     Object::Dictionary(d) => (None, Some(d.clone())),
                     _ => (None, None),
                 };
@@ -726,7 +750,14 @@ pub(crate) fn sanitize_page_links(objects: &mut Objects, sources: &[SourceMeta],
                     continue;
                 }
                 let mut wb = Vec::new();
-                if sanitize_dest_holder(objects, &mut d, &src.named_dests, &src.all_pages, kept_pages, &mut wb) {
+                if sanitize_dest_holder(
+                    objects,
+                    &mut d,
+                    &src.named_dests,
+                    &src.all_pages,
+                    kept_pages,
+                    &mut wb,
+                ) {
                     match annot_id {
                         Some(id) => {
                             objects.insert(id, Object::Dictionary(d));
@@ -758,7 +789,11 @@ pub(crate) fn sanitize_page_links(objects: &mut Objects, sources: &[SourceMeta],
 }
 
 /// Replace every reference to one of `removed` with null, everywhere.
-pub(crate) fn null_out_references(objects: &mut Objects, trailer: &mut Dictionary, removed: &HashSet<ObjectId>) {
+pub(crate) fn null_out_references(
+    objects: &mut Objects,
+    trailer: &mut Dictionary,
+    removed: &HashSet<ObjectId>,
+) {
     if removed.is_empty() {
         return;
     }

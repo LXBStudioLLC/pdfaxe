@@ -30,8 +30,13 @@ pub struct RenderedPage {
     pub point_height: f32,
 }
 
-fn open_page_scale(pdf: Arc<Vec<u8>>, page_no: u32, target_width: u32) -> Result<(hayro::hayro_syntax::Pdf, f32)> {
-    let pdf = hayro::hayro_syntax::Pdf::new(pdf).map_err(|e| anyhow!("renderer couldn't parse this PDF: {e:?}"))?;
+fn open_page_scale(
+    pdf: Arc<Vec<u8>>,
+    page_no: u32,
+    target_width: u32,
+) -> Result<(hayro::hayro_syntax::Pdf, f32)> {
+    let pdf =
+        hayro::hayro_syntax::Pdf::new(pdf).map_err(|e| anyhow!("renderer couldn't parse this PDF: {e:?}"))?;
     let pages_len = pdf.pages().len();
     if page_no < 1 || page_no as usize > pages_len {
         return Err(anyhow!("page {page_no} out of range (document has {pages_len} pages)"));
@@ -80,10 +85,13 @@ pub fn render_page_rgba_within(
                 .unwrap_or_else(|| "no details".to_owned());
             Err(anyhow!("the renderer failed on page {page_no} ({what})"))
         }
-        Err(RecvTimeoutError::Timeout) => {
-            Err(anyhow!("page {page_no} took longer than {} s to draw and was skipped", limit.as_secs().max(1)))
+        Err(RecvTimeoutError::Timeout) => Err(anyhow!(
+            "page {page_no} took longer than {} s to draw and was skipped",
+            limit.as_secs().max(1)
+        )),
+        Err(RecvTimeoutError::Disconnected) => {
+            Err(anyhow!("the renderer stopped unexpectedly on page {page_no}"))
         }
-        Err(RecvTimeoutError::Disconnected) => Err(anyhow!("the renderer stopped unexpectedly on page {page_no}")),
     }
 }
 
@@ -100,8 +108,13 @@ fn render_shared(pdf: Arc<Vec<u8>>, page_no: u32, target_width: u32) -> Result<R
         // black text vanishes on any dark surface the bitmap is shown on.
         bg_color: hayro::vello_cpu::color::palette::css::WHITE,
     };
-    let pixmap =
-        hayro::render(page, &cache, &InterpreterSettings::default(), &RenderSettings::default(), &pixmap_settings);
+    let pixmap = hayro::render(
+        page,
+        &cache,
+        &InterpreterSettings::default(),
+        &RenderSettings::default(),
+        &pixmap_settings,
+    );
     Ok(RenderedPage {
         width: pixmap.width() as u32,
         height: pixmap.height() as u32,
@@ -179,7 +192,8 @@ mod tests {
     #[test]
     fn a_render_that_runs_out_of_time_is_an_error_not_a_wait() {
         let started = std::time::Instant::now();
-        let err = render_page_rgba_within(&sample(), 1, 4000, Duration::ZERO).err().expect("no time, no page");
+        let err =
+            render_page_rgba_within(&sample(), 1, 4000, Duration::ZERO).err().expect("no time, no page");
         assert!(format!("{err:#}").contains("took longer than"), "{err:#}");
         assert!(started.elapsed() < Duration::from_secs(5));
     }

@@ -161,13 +161,17 @@ pub mod scripted {
         fn ask_unsaved(&mut self, name: &str, doing: &str) -> Unsaved {
             let mut s = self.0.borrow_mut();
             s.log.push(format!("ask_unsaved({name}, {doing})"));
-            s.unsaved.pop_front().unwrap_or_else(|| panic!("unexpected unsaved-changes prompt for {name} before {doing}"))
+            s.unsaved
+                .pop_front()
+                .unwrap_or_else(|| panic!("unexpected unsaved-changes prompt for {name} before {doing}"))
         }
 
         fn ask_unburned(&mut self, boxes: usize) -> Unburned {
             let mut s = self.0.borrow_mut();
             s.log.push(format!("ask_unburned({boxes})"));
-            s.unburned.pop_front().unwrap_or_else(|| panic!("unexpected unburned-redaction prompt for {boxes} box(es)"))
+            s.unburned
+                .pop_front()
+                .unwrap_or_else(|| panic!("unexpected unburned-redaction prompt for {boxes} box(es)"))
         }
 
         fn open_url(&mut self, _ctx: &egui::Context, url: &str) {

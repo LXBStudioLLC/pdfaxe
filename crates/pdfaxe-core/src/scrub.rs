@@ -40,14 +40,14 @@ pub fn strip_metadata(doc: &mut Document) -> StripReport {
     if doc.trailer.remove(b"Info").is_some() {
         rep.info = true;
     }
-    if let Some(cat) = catalog_id(doc) {
-        if let Ok(c) = doc.get_dictionary_mut(cat) {
-            if c.remove(b"Metadata").is_some() {
-                rep.xmp = true;
-            }
-            if c.remove(b"PieceInfo").is_some() {
-                rep.piece_info += 1;
-            }
+    if let Some(cat) = catalog_id(doc)
+        && let Ok(c) = doc.get_dictionary_mut(cat)
+    {
+        if c.remove(b"Metadata").is_some() {
+            rep.xmp = true;
+        }
+        if c.remove(b"PieceInfo").is_some() {
+            rep.piece_info += 1;
         }
     }
     let pages: Vec<ObjectId> = doc.get_pages().values().copied().collect();
@@ -89,42 +89,42 @@ fn unlink_outline_item(objects: &mut Objects, item: ObjectId) {
     let prev = d.get(b"Prev").ok().and_then(|o| o.as_reference().ok());
     let next = d.get(b"Next").ok().and_then(|o| o.as_reference().ok());
     let parent = d.get(b"Parent").ok().and_then(|o| o.as_reference().ok());
-    if let Some(p) = prev {
-        if let Some(pd) = carry::dict_mut(objects, p) {
+    if let Some(p) = prev
+        && let Some(pd) = carry::dict_mut(objects, p)
+    {
+        match next {
+            Some(n) => pd.set("Next", Object::Reference(n)),
+            None => {
+                pd.remove(b"Next");
+            }
+        }
+    }
+    if let Some(n) = next
+        && let Some(nd) = carry::dict_mut(objects, n)
+    {
+        match prev {
+            Some(p) => nd.set("Prev", Object::Reference(p)),
+            None => {
+                nd.remove(b"Prev");
+            }
+        }
+    }
+    if let Some(par) = parent
+        && let Some(pd) = carry::dict_mut(objects, par)
+    {
+        if pd.get(b"First").ok().and_then(|o| o.as_reference().ok()) == Some(item) {
             match next {
-                Some(n) => pd.set("Next", Object::Reference(n)),
+                Some(n) => pd.set("First", Object::Reference(n)),
                 None => {
-                    pd.remove(b"Next");
+                    pd.remove(b"First");
                 }
             }
         }
-    }
-    if let Some(n) = next {
-        if let Some(nd) = carry::dict_mut(objects, n) {
+        if pd.get(b"Last").ok().and_then(|o| o.as_reference().ok()) == Some(item) {
             match prev {
-                Some(p) => nd.set("Prev", Object::Reference(p)),
+                Some(p) => pd.set("Last", Object::Reference(p)),
                 None => {
-                    nd.remove(b"Prev");
-                }
-            }
-        }
-    }
-    if let Some(par) = parent {
-        if let Some(pd) = carry::dict_mut(objects, par) {
-            if pd.get(b"First").ok().and_then(|o| o.as_reference().ok()) == Some(item) {
-                match next {
-                    Some(n) => pd.set("First", Object::Reference(n)),
-                    None => {
-                        pd.remove(b"First");
-                    }
-                }
-            }
-            if pd.get(b"Last").ok().and_then(|o| o.as_reference().ok()) == Some(item) {
-                match prev {
-                    Some(p) => pd.set("Last", Object::Reference(p)),
-                    None => {
-                        pd.remove(b"Last");
-                    }
+                    pd.remove(b"Last");
                 }
             }
         }
@@ -177,7 +177,13 @@ pub fn drop_outline_items_for_pages(doc: &mut Document, pages: &[u32]) -> usize 
     removed
 }
 
-fn prune_field(objects: &mut Objects, id: ObjectId, gone: &HashSet<ObjectId>, removed: &mut usize, depth: u8) -> bool {
+fn prune_field(
+    objects: &mut Objects,
+    id: ObjectId,
+    gone: &HashSet<ObjectId>,
+    removed: &mut usize,
+    depth: u8,
+) -> bool {
     if depth > 32 {
         return true;
     }
@@ -221,10 +227,15 @@ pub(crate) fn detach_form_fields(doc: &mut Document, annots: &[ObjectId]) -> usi
     }
     let gone: HashSet<ObjectId> = annots.iter().copied().collect();
     let Some(cat_id) = catalog_id(doc) else { return 0 };
-    let Some(acro_obj) = doc.get_dictionary(cat_id).ok().and_then(|c| c.get(b"AcroForm").ok().cloned()) else { return 0 };
+    let Some(acro_obj) = doc.get_dictionary(cat_id).ok().and_then(|c| c.get(b"AcroForm").ok().cloned())
+    else {
+        return 0;
+    };
     let acro_id = acro_obj.as_reference().ok();
     let Some(mut acro) = carry::dict_of(&doc.objects, &acro_obj) else { return 0 };
-    let Some(fields) = acro.get(b"Fields").ok().and_then(|f| carry::array_of(&doc.objects, f)) else { return 0 };
+    let Some(fields) = acro.get(b"Fields").ok().and_then(|f| carry::array_of(&doc.objects, f)) else {
+        return 0;
+    };
 
     let mut removed = 0;
     let kept: Vec<Object> = {
@@ -315,11 +326,17 @@ mod tests {
         let mut doc = load(fixture("sample-a.pdf")).unwrap();
         let info = doc.add_object(dictionary! { "Title" => Object::string_literal("Payroll Q3"), "Author" => Object::string_literal("A. Person") });
         doc.trailer.set("Info", Object::Reference(info));
-        let xmp = doc.add_object(lopdf::Stream::new(dictionary! { "Type" => "Metadata", "Subtype" => "XML" }, b"<x:xmpmeta>A. Person</x:xmpmeta>".to_vec()));
+        let xmp = doc.add_object(lopdf::Stream::new(
+            dictionary! { "Type" => "Metadata", "Subtype" => "XML" },
+            b"<x:xmpmeta>A. Person</x:xmpmeta>".to_vec(),
+        ));
         let root = doc.trailer.get(b"Root").unwrap().as_reference().unwrap();
         let cat = doc.get_dictionary_mut(root).unwrap();
         cat.set("Metadata", Object::Reference(xmp));
-        cat.set("PieceInfo", dictionary! { "SomeApp" => dictionary! { "Private" => Object::string_literal("secret") } });
+        cat.set(
+            "PieceInfo",
+            dictionary! { "SomeApp" => dictionary! { "Private" => Object::string_literal("secret") } },
+        );
 
         let rep = strip_metadata(&mut doc);
         assert_eq!(rep, StripReport { info: true, xmp: true, piece_info: 1, page_metadata: 0 });
@@ -378,6 +395,8 @@ mod tests {
         assert_eq!(rd.get(b"Count").unwrap().as_i64().unwrap(), 1);
         let ad = doc.get_dictionary(a).unwrap();
         assert!(ad.get(b"Next").is_err());
-        assert!(!doc.objects.contains_key(&b) && !doc.objects.contains_key(&c) && !doc.objects.contains_key(&d));
+        assert!(
+            !doc.objects.contains_key(&b) && !doc.objects.contains_key(&c) && !doc.objects.contains_key(&d)
+        );
     }
 }

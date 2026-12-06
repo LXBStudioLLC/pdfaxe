@@ -56,14 +56,13 @@ pub(crate) fn advance(gw: &GlyphWidths, bytes: &[u8], st: &AdvanceState) -> Opti
             }
         }
         GlyphWidths::Cid { by_cid, default } => {
-            if bytes.len() % 2 != 0 {
+            if !bytes.len().is_multiple_of(2) {
                 return None;
             }
             // Word spacing never applies to 2-byte codes (PDF 9.3.3).
             for c in bytes.chunks_exact(2) {
                 let cid = u16::from_be_bytes([c[0], c[1]]);
-                w += by_cid.get(&cid).copied().unwrap_or(*default) / 1000.0 * st.font_size
-                    + st.char_spacing;
+                w += by_cid.get(&cid).copied().unwrap_or(*default) / 1000.0 * st.font_size + st.char_spacing;
             }
         }
     }
@@ -357,7 +356,10 @@ mod tests {
         assert!(std14_widths(b"CourierNewPSMT").is_some());
         assert!(std14_widths(b"Courier-BoldOblique").is_some());
         assert!(std14_widths(b"SomeCustomFont").is_none());
-        assert!(std14_widths(b"CourierXyzDisplay").is_none(), "a font merely starting with Courier isn't Courier");
+        assert!(
+            std14_widths(b"CourierXyzDisplay").is_none(),
+            "a font merely starting with Courier isn't Courier"
+        );
     }
 
     #[test]

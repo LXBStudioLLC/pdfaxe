@@ -4,13 +4,20 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use pdfaxe_core::ops::all_pages;
 use pdfaxe_core::{
-    add_image, add_text, assemble, extract_text, flatten_form, form_fields, images_to_pdf, info, open, open_error, page_numbers,
-    parse_ranges, redact_pages, rotate_pages, save, set_field, strip_metadata, watermark, FieldKind, FormField,
-    OpenError, Opened, PageSel, Protection, RedactOpts, RedactRect, StampOpts, StripReport,
+    add_image, add_text, assemble, extract_text, flatten_form, form_fields, images_to_pdf, info, open,
+    open_error, page_numbers, parse_ranges, redact_pages, rotate_pages, save, set_field, strip_metadata,
+    watermark, FieldKind, FormField, OpenError, Opened, PageSel, Protection, RedactOpts, RedactRect,
+    StampOpts, StripReport,
 };
 
 #[derive(Parser)]
-#[command(name = "pdfaxe", version, about = "PDFAxe — local, private PDF surgery. Nothing leaves your machine.")]
+#[command(
+    name = "pdfaxe",
+    // Installed as pdfaxe.exe; say so whatever the file is called.
+    bin_name = "pdfaxe",
+    version,
+    about = "PDFAxe — local, private PDF surgery. Nothing leaves your machine."
+)]
 struct Cli {
     /// Password for an encrypted input PDF. Output is always an unprotected copy
     #[arg(long, global = true, env = "PDFAXE_PASSWORD", hide_env_values = true, value_name = "PASSWORD")]
@@ -225,7 +232,10 @@ enum Command {
 
 fn parse_colour(s: &str) -> Result<[f32; 3]> {
     let hex = s.trim().trim_start_matches('#');
-    anyhow::ensure!(hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()), "--color wants RRGGBB (got {s:?})");
+    anyhow::ensure!(
+        hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()),
+        "--color wants RRGGBB (got {s:?})"
+    );
     let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).map(|v| f32::from(v) / 255.0);
     Ok([channel(0)?, channel(2)?, channel(4)?])
 }
@@ -303,7 +313,11 @@ fn describe_strip(rep: &StripReport) -> String {
     if rep.page_metadata > 0 {
         parts.push(format!("{} page metadata stream(s)", rep.page_metadata));
     }
-    if parts.is_empty() { "nothing to strip".to_owned() } else { parts.join(", ") }
+    if parts.is_empty() {
+        "nothing to strip".to_owned()
+    } else {
+        parts.join(", ")
+    }
 }
 
 /// Open an input PDF with the `--password`, if one was given. Encrypted
@@ -342,7 +356,8 @@ fn main() -> Result<()> {
                         "encrypted: {}",
                         match opened.protection {
                             Protection::None => "no",
-                            Protection::Restricted => "yes (opens without a password; its author restricted editing or printing)",
+                            Protection::Restricted =>
+                                "yes (opens without a password; its author restricted editing or printing)",
                             Protection::Password => "yes (opened with the password)",
                         }
                     );
@@ -405,7 +420,10 @@ fn main() -> Result<()> {
                 Some(expr) => {
                     let count = info(&opened.doc).pages;
                     let selected = parse_ranges(&expr, count)?;
-                    let stem = out.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "page".into());
+                    let stem = out
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "page".into());
                     let dir = out.parent().map(PathBuf::from).unwrap_or_default();
                     for &p in &selected {
                         let png = pdfaxe_core::render::render_page_png(&bytes, p, width)?;
@@ -492,7 +510,10 @@ fn main() -> Result<()> {
                 out.display()
             );
             if report.fields_detached > 0 {
-                println!("  detached {} form field node(s) whose widgets were on the burned page(s)", report.fields_detached);
+                println!(
+                    "  detached {} form field node(s) whose widgets were on the burned page(s)",
+                    report.fields_detached
+                );
             }
             if report.structure_dropped {
                 println!("  dropped the tagged-PDF structure tree (it can carry text alternates)");
@@ -515,7 +536,8 @@ fn main() -> Result<()> {
             anyhow::ensure!(point.len() == 2, "--at wants exactly x,y (got {at:?})");
             let mut doc = open_input(&input, pw)?.doc;
             let text = text.replace("\\n", "\n");
-            let stand_in = add_text(&mut doc, page, (point[0], point[1]), &text, size, parse_colour(&color)?)?;
+            let stand_in =
+                add_text(&mut doc, page, (point[0], point[1]), &text, size, parse_colour(&color)?)?;
             save(&mut doc, &out)?;
             println!("added text to page {page} -> {}", out.display());
             if let Some(font) = stand_in {
@@ -554,7 +576,8 @@ fn main() -> Result<()> {
                     if !f.options.is_empty() {
                         notes.push(format!("choices: {}", f.options.join(" | ")));
                     }
-                    let notes = if notes.is_empty() { String::new() } else { format!("  ({})", notes.join("; ")) };
+                    let notes =
+                        if notes.is_empty() { String::new() } else { format!("  ({})", notes.join("; ")) };
                     println!("{:<9} {} = {:?}{notes}", kind_name(f.kind), f.name, f.value);
                 }
                 println!("{} field(s)", fields.len());

@@ -74,7 +74,7 @@ fn read_at(f: &mut File, off: u64, len: usize) -> Option<Vec<u8>> {
 }
 
 fn utf16be(bytes: &[u8]) -> Option<String> {
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return None;
     }
     let units: Vec<u16> = bytes.chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
@@ -155,11 +155,25 @@ fn scan_face(f: &mut File, path: &Path, index: u32, off: u64) -> Option<FaceInfo
     }
 
     let get = |id: u16| best.get(&id).map(|(_, s)| s.trim().to_string()).unwrap_or_default();
-    let family = { let f16 = get(16); if f16.is_empty() { get(1) } else { f16 } };
+    let family = {
+        let f16 = get(16);
+        if f16.is_empty() {
+            get(1)
+        } else {
+            f16
+        }
+    };
     if family.is_empty() {
         return None;
     }
-    let subfamily = { let s17 = get(17); if s17.is_empty() { get(2) } else { s17 } };
+    let subfamily = {
+        let s17 = get(17);
+        if s17.is_empty() {
+            get(2)
+        } else {
+            s17
+        }
+    };
     Some(FaceInfo { path: path.to_path_buf(), index, family, subfamily, ps_name: get(6), has_glyf })
 }
 
@@ -205,10 +219,10 @@ fn parse_base(base: &str) -> (String, bool, bool) {
     let (bold, italic) = style_of(style);
     let mut k = key(fam);
     for suffix in ["psmt", "ps", "mt"] {
-        if let Some(stripped) = k.strip_suffix(suffix) {
-            if !stripped.is_empty() {
-                k = stripped.to_string();
-            }
+        if let Some(stripped) = k.strip_suffix(suffix)
+            && !stripped.is_empty()
+        {
+            k = stripped.to_string();
         }
     }
     (k, bold, italic)
@@ -242,9 +256,10 @@ fn walk(dir: &Path, depth: u8, out: &mut Vec<FaceInfo>) {
             walk(&p, depth + 1, out);
             continue;
         }
-        match p.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).as_deref() {
-            Some("ttf" | "otf" | "ttc" | "otc") => out.extend(scan_file(&p)),
-            _ => {}
+        if let Some("ttf" | "otf" | "ttc" | "otc") =
+            p.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).as_deref()
+        {
+            out.extend(scan_file(&p))
         }
     }
 }
@@ -252,9 +267,8 @@ fn walk(dir: &Path, depth: u8, out: &mut Vec<FaceInfo>) {
 fn default_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if cfg!(windows) {
-        let root = std::env::var_os("SystemRoot")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let root =
+            std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
         dirs.push(root.join("Fonts"));
         if let Some(lad) = std::env::var_os("LOCALAPPDATA") {
             dirs.push(PathBuf::from(lad).join(r"Microsoft\Windows\Fonts"));
@@ -286,9 +300,7 @@ impl SystemFonts {
     }
 
     fn find_ps(&self, ps_key: &str) -> Option<&FaceInfo> {
-        self.faces
-            .iter()
-            .find(|f| f.has_glyf && !f.ps_name.is_empty() && key(&f.ps_name) == ps_key)
+        self.faces.iter().find(|f| f.has_glyf && !f.ps_name.is_empty() && key(&f.ps_name) == ps_key)
     }
 
     fn find_family(&self, fam_key: &str, bold: bool, italic: bool) -> Option<&FaceInfo> {
@@ -344,9 +356,16 @@ impl SystemFonts {
         }
         // Coverage extenders, regular style: Latin/Greek/Cyrillic, symbols,
         // then the big CJK families.
-        for g in ["segoeui", "arial", "timesnewroman", "segoeuisymbol", "microsoftyahei",
-                  "yugothicui", "msgothic", "malgungothic"]
-        {
+        for g in [
+            "segoeui",
+            "arial",
+            "timesnewroman",
+            "segoeuisymbol",
+            "microsoftyahei",
+            "yugothicui",
+            "msgothic",
+            "malgungothic",
+        ] {
             out.extend(self.find_family(g, false, false));
         }
 
@@ -403,8 +422,8 @@ pub(crate) fn embed_subset(
     hints: FontHints,
     chars: &BTreeSet<char>,
 ) -> Result<Embedded> {
-    let data = std::fs::read(&face.path)
-        .map_err(|e| anyhow!("couldn't read {}: {e}", face.path.display()))?;
+    let data =
+        std::fs::read(&face.path).map_err(|e| anyhow!("couldn't read {}: {e}", face.path.display()))?;
     let font = FontRef::from_index(&data, face.index)
         .map_err(|e| anyhow!("couldn't parse {}: {e}", face.path.display()))?;
 
@@ -503,10 +522,8 @@ pub(crate) fn embed_subset(
     let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
     enc.write_all(&subset_bytes).map_err(|e| anyhow!("couldn't compress font file: {e}"))?;
     let compressed = enc.finish().map_err(|e| anyhow!("couldn't compress font file: {e}"))?;
-    let file_id = doc.add_object(Stream::new(
-        dictionary! { "Length1" => raw_len, "Filter" => "FlateDecode" },
-        compressed,
-    ));
+    let file_id = doc
+        .add_object(Stream::new(dictionary! { "Length1" => raw_len, "Filter" => "FlateDecode" }, compressed));
 
     let (face_bold, face_italic) = style_of(&face.subfamily);
     let flags: i64 = 32
@@ -566,8 +583,10 @@ mod tests {
 
     #[test]
     fn base_names_parse() {
-        assert_eq!(parse_base("ABCDEF+TimesNewRomanPS-BoldItalicMT"),
-                   ("timesnewroman".to_string(), true, true));
+        assert_eq!(
+            parse_base("ABCDEF+TimesNewRomanPS-BoldItalicMT"),
+            ("timesnewroman".to_string(), true, true)
+        );
         assert_eq!(parse_base("Helvetica-Oblique"), ("helvetica".to_string(), false, true));
         assert_eq!(parse_base("ArialMT"), ("arial".to_string(), false, false));
         assert_eq!(parse_base("Courier"), ("courier".to_string(), false, false));

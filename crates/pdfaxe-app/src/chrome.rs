@@ -2,7 +2,9 @@
 
 use eframe::egui;
 
-use super::{search_box_id, theme, zoom_in, zoom_out, Mode, PdfaxeApp, Zoom, ISSUES_URL, RELEASES_URL, SOURCE_URL};
+use super::{
+    search_box_id, theme, zoom_in, zoom_out, Mode, PdfaxeApp, Zoom, ISSUES_URL, RELEASES_URL, SOURCE_URL,
+};
 
 impl PdfaxeApp {
     pub(crate) fn menus(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -18,11 +20,20 @@ impl PdfaxeApp {
                 ui.close();
                 self.save();
             }
-            if ui.add_enabled(can_save, egui::Button::new("Save as…").shortcut_text("Ctrl+Shift+S")).clicked() {
+            if ui.add_enabled(can_save, egui::Button::new("Save as…").shortcut_text("Ctrl+Shift+S")).clicked()
+            {
                 ui.close();
                 self.save_as();
             }
             ui.separator();
+            if ui
+                .add_enabled(has_doc, egui::Button::new("Add pages from another PDF…"))
+                .on_hover_text("Put another PDF's pages at the end of this one (merge)")
+                .clicked()
+            {
+                ui.close();
+                self.add_pages_dialog();
+            }
             if ui.add_enabled(can_save, egui::Button::new("Extract pages…")).clicked() {
                 ui.close();
                 self.extract_open = true;
@@ -45,12 +56,14 @@ impl PdfaxeApp {
         ui.menu_button("Edit", |ui| {
             let (undo, redo) = self.undo_redo_labels();
             let undo_text = undo.as_deref().map_or("Undo".to_owned(), |l| format!("Undo {l}"));
-            if ui.add_enabled(undo.is_some(), egui::Button::new(undo_text).shortcut_text("Ctrl+Z")).clicked() {
+            if ui.add_enabled(undo.is_some(), egui::Button::new(undo_text).shortcut_text("Ctrl+Z")).clicked()
+            {
                 ui.close();
                 self.undo();
             }
             let redo_text = redo.as_deref().map_or("Redo".to_owned(), |l| format!("Redo {l}"));
-            if ui.add_enabled(redo.is_some(), egui::Button::new(redo_text).shortcut_text("Ctrl+Y")).clicked() {
+            if ui.add_enabled(redo.is_some(), egui::Button::new(redo_text).shortcut_text("Ctrl+Y")).clicked()
+            {
                 ui.close();
                 self.redo();
             }
@@ -224,7 +237,9 @@ impl PdfaxeApp {
                 self.search_pos = (self.search_pos + n - 1) % n;
                 self.jump_to_hit();
             }
-            ui.label(egui::RichText::new(format!("{}/{n}", self.search_pos + 1)).color(pal.text_weak).small());
+            ui.label(
+                egui::RichText::new(format!("{}/{n}", self.search_pos + 1)).color(pal.text_weak).small(),
+            );
             if ui.small_button("▶").on_hover_text("Next match").clicked() {
                 self.search_pos = (self.search_pos + 1) % n;
                 self.jump_to_hit();

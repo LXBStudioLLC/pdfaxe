@@ -95,9 +95,7 @@ pub fn page_numbers_in(doc: &mut Document, order: &[u32], template: &str, opts: 
     let font_id = add_helvetica(doc);
     let opts = StampOpts { angle: 0.0, alpha: 1.0, ..*opts };
     for (n, page_id) in targets {
-        let label = template
-            .replace("{page}", &n.to_string())
-            .replace("{total}", &total.to_string());
+        let label = template.replace("{page}", &n.to_string()).replace("{total}", &total.to_string());
         ensure_stamp_resources(doc, page_id, font_id, None)?;
         let view = page_view_for(doc, page_id);
         let (dw, _) = view.display_size();
@@ -139,20 +137,12 @@ fn ensure_stamp_resources(
         .and_then(|o| resolved_dict(doc, &o))
         .unwrap_or_default();
 
-    let mut fonts = res
-        .get(b"Font")
-        .ok()
-        .and_then(|o| resolved_dict(doc, o))
-        .unwrap_or_default();
+    let mut fonts = res.get(b"Font").ok().and_then(|o| resolved_dict(doc, o)).unwrap_or_default();
     fonts.set(STAMP_FONT_RES, font_id);
     res.set("Font", Object::Dictionary(fonts));
 
     if let Some(gs_id) = gs_id {
-        let mut gstates = res
-            .get(b"ExtGState")
-            .ok()
-            .and_then(|o| resolved_dict(doc, o))
-            .unwrap_or_default();
+        let mut gstates = res.get(b"ExtGState").ok().and_then(|o| resolved_dict(doc, o)).unwrap_or_default();
         gstates.set(STAMP_GS_RES, gs_id);
         res.set("ExtGState", Object::Dictionary(gstates));
     }
@@ -177,12 +167,33 @@ fn approx_width(text: &str, size: f32) -> f32 {
 fn winansi_bytes(text: &str) -> Vec<u8> {
     text.chars()
         .map(|ch| match ch {
-            '€' => 0x80, '‚' => 0x82, 'ƒ' => 0x83, '„' => 0x84, '…' => 0x85,
-            '†' => 0x86, '‡' => 0x87, 'ˆ' => 0x88, '‰' => 0x89, 'Š' => 0x8A,
-            '‹' => 0x8B, 'Œ' => 0x8C, 'Ž' => 0x8E, '‘' => 0x91, '’' => 0x92,
-            '“' => 0x93, '”' => 0x94, '•' => 0x95, '–' => 0x96, '—' => 0x97,
-            '˜' => 0x98, '™' => 0x99, 'š' => 0x9A, '›' => 0x9B, 'œ' => 0x9C,
-            'ž' => 0x9E, 'Ÿ' => 0x9F,
+            '€' => 0x80,
+            '‚' => 0x82,
+            'ƒ' => 0x83,
+            '„' => 0x84,
+            '…' => 0x85,
+            '†' => 0x86,
+            '‡' => 0x87,
+            'ˆ' => 0x88,
+            '‰' => 0x89,
+            'Š' => 0x8A,
+            '‹' => 0x8B,
+            'Œ' => 0x8C,
+            'Ž' => 0x8E,
+            '‘' => 0x91,
+            '’' => 0x92,
+            '“' => 0x93,
+            '”' => 0x94,
+            '•' => 0x95,
+            '–' => 0x96,
+            '—' => 0x97,
+            '˜' => 0x98,
+            '™' => 0x99,
+            'š' => 0x9A,
+            '›' => 0x9B,
+            'œ' => 0x9C,
+            'ž' => 0x9E,
+            'Ÿ' => 0x9F,
             c if (c as u32) < 0x100 => c as u8,
             _ => b'?',
         })
@@ -199,10 +210,7 @@ fn stamp_ops(text_bytes: Vec<u8>, x: f32, y: f32, opts: &StampOpts, use_gs: bool
     }
     ops.extend([
         Operation::new("BT", vec![]),
-        Operation::new(
-            "Tf",
-            vec![Object::Name(STAMP_FONT_RES.as_bytes().to_vec()), opts.size.into()],
-        ),
+        Operation::new("Tf", vec![Object::Name(STAMP_FONT_RES.as_bytes().to_vec()), opts.size.into()]),
         Operation::new("g", vec![opts.gray.into()]),
         Operation::new("Tm", vec![c.into(), s.into(), (-s).into(), c.into(), x.into(), y.into()]),
         Operation::new("Tj", vec![Object::String(text_bytes, StringFormat::Literal)]),
@@ -215,9 +223,7 @@ fn stamp_ops(text_bytes: Vec<u8>, x: f32, y: f32, opts: &StampOpts, use_gs: bool
 /// Contents := [ "q", …original…, stamp ] so original state can't leak in.
 fn append_stamp(doc: &mut Document, page_id: ObjectId, content: Content) -> Result<()> {
     let original: Vec<Object> = {
-        let page = doc
-            .get_dictionary(page_id)
-            .map_err(|e| anyhow!("page dictionary unavailable: {e}"))?;
+        let page = doc.get_dictionary(page_id).map_err(|e| anyhow!("page dictionary unavailable: {e}"))?;
         match page.get(b"Contents") {
             Ok(Object::Reference(id)) => match doc.get_object(*id) {
                 Ok(Object::Array(a)) => a.clone(),
@@ -289,7 +295,10 @@ mod tests {
         for untouched in [1, 3] {
             assert!(!extract_text(&doc, untouched).unwrap().contains(" / 3"));
         }
-        assert!(page_numbers_in(&mut doc, &[9], "{page}", &opts).is_err(), "a page that does not exist is an error");
+        assert!(
+            page_numbers_in(&mut doc, &[9], "{page}", &opts).is_err(),
+            "a page that does not exist is an error"
+        );
     }
 
     #[test]
@@ -318,11 +327,18 @@ mod tests {
             let view = crate::ops::page_view(&doc, page).unwrap();
             let (dw, _) = view.display_size();
             let runs = crate::text::text_runs(&doc, page).unwrap();
-            let stamp = runs.iter().find(|r| r.text == label && r.font_res == STAMP_FONT_RES).expect("stamp run");
+            let stamp =
+                runs.iter().find(|r| r.text == label && r.font_res == STAMP_FONT_RES).expect("stamp run");
             let (dx, dy) = view.to_display(stamp.x, stamp.y);
-            assert!((dy - 24.0).abs() < 0.5, "page {page}: baseline must sit 24pt above the displayed bottom, got {dy}");
+            assert!(
+                (dy - 24.0).abs() < 0.5,
+                "page {page}: baseline must sit 24pt above the displayed bottom, got {dy}"
+            );
             let want_x = dw / 2.0 - approx_width(label, 10.0) / 2.0;
-            assert!((dx - want_x).abs() < 0.5, "page {page}: centred on the displayed width, got {dx} want {want_x}");
+            assert!(
+                (dx - want_x).abs() < 0.5,
+                "page {page}: centred on the displayed width, got {dx} want {want_x}"
+            );
         }
         // Rendering still works after the rotation-aware stamp.
         let mut buf = Vec::new();

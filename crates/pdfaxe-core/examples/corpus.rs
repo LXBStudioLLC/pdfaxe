@@ -33,8 +33,9 @@ use pdfaxe_core::lopdf::Document;
 use pdfaxe_core::render::render_page_rgba;
 use pdfaxe_core::text::{edit_run, text_runs};
 use pdfaxe_core::{
-    assemble, extract_text, flatten_form, form_fields, info, open_bytes, open_error, page_numbers, redact_pages,
-    set_field, strip_metadata, watermark, FieldKind, OpenError, PageSel, RedactOpts, RedactRect, StampOpts,
+    assemble, extract_text, flatten_form, form_fields, info, open_bytes, open_error, page_numbers,
+    redact_pages, set_field, strip_metadata, watermark, FieldKind, OpenError, PageSel, RedactOpts,
+    RedactRect, StampOpts,
 };
 
 fn main() {
@@ -56,7 +57,9 @@ fn main() {
                 i += 1;
             }
             "--timeout" => {
-                timeout = Duration::from_secs(args.get(i + 1).and_then(|v| v.parse().ok()).expect("--timeout SECS"));
+                timeout = Duration::from_secs(
+                    args.get(i + 1).and_then(|v| v.parse().ok()).expect("--timeout SECS"),
+                );
                 i += 1;
             }
             "--report" => {
@@ -145,7 +148,12 @@ fn one_file(path: &Path) {
     let bytes = opened.bytes;
     let pages = info(&doc).pages;
     println!("NOTE pages {pages}");
-    let sample: Vec<u32> = [1, 2, pages].into_iter().filter(|p| *p >= 1 && *p <= pages).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    let sample: Vec<u32> = [1, 2, pages]
+        .into_iter()
+        .filter(|p| *p >= 1 && *p <= pages)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
 
     let rendered_before = stage("render", || render_page_rgba(&bytes, 1, 300).map(|_| ())).is_some();
     stage("text", || {
@@ -174,7 +182,8 @@ fn one_file(path: &Path) {
         if reopened.is_none() {
             println!("NOTE WORSE rewritten file does not reopen intact");
         }
-        let renders_after = stage("render-rewritten", || render_page_rgba(&buf, 1, 300).map(|_| ())).is_some();
+        let renders_after =
+            stage("render-rewritten", || render_page_rgba(&buf, 1, 300).map(|_| ())).is_some();
         if rendered_before && !renders_after {
             println!("NOTE WORSE rewritten file no longer renders");
         }
@@ -192,7 +201,8 @@ fn one_file(path: &Path) {
         page_numbers(&mut d, "{page} / {total}", &StampOpts { size: 10.0, ..Default::default() })?;
         let buf = serialize(&mut d)?;
         if rendered_before {
-            render_page_rgba(&buf, 1, 300).map_err(|e| anyhow::anyhow!("stamped page no longer renders: {e:#}"))?;
+            render_page_rgba(&buf, 1, 300)
+                .map_err(|e| anyhow::anyhow!("stamped page no longer renders: {e:#}"))?;
         }
         Ok(())
     });
@@ -216,7 +226,8 @@ fn one_file(path: &Path) {
         let again = open_bytes(buf.clone(), None)?;
         text_runs(&again.doc, 1)?;
         if rendered_before {
-            render_page_rgba(&buf, 1, 300).map_err(|e| anyhow::anyhow!("edited page no longer renders: {e:#}"))?;
+            render_page_rgba(&buf, 1, 300)
+                .map_err(|e| anyhow::anyhow!("edited page no longer renders: {e:#}"))?;
         }
         Ok(())
     });
@@ -231,7 +242,9 @@ fn one_file(path: &Path) {
                 let value = match field.kind {
                     FieldKind::Text => match field.max_len {
                         Some(n) => "Corpus 42".chars().take(n).collect(),
-                        None if field.multiline => "Corpus 42 fills this field with enough words to wrap.\nTwice.".to_owned(),
+                        None if field.multiline => {
+                            "Corpus 42 fills this field with enough words to wrap.\nTwice.".to_owned()
+                        }
                         None => "Corpus 42".to_owned(),
                     },
                     FieldKind::Checkbox => "yes".to_owned(),
@@ -242,7 +255,10 @@ fn one_file(path: &Path) {
                     Err(e) => {
                         refused += 1;
                         if refused <= 2 {
-                            println!("NOTE fill-refused {}", one_line(&format!("{} = {value:?}: {e:#}", field.name)));
+                            println!(
+                                "NOTE fill-refused {}",
+                                one_line(&format!("{} = {value:?}: {e:#}", field.name))
+                            );
                         }
                     }
                 }
@@ -250,13 +266,20 @@ fn one_file(path: &Path) {
             println!("NOTE filled {set} refused {refused}");
             // What was set must read back, survive a save, and still draw.
             let after = form_fields(&d);
-            anyhow::ensure!(after.len() == fields.len(), "field count changed: {} -> {}", fields.len(), after.len());
+            anyhow::ensure!(
+                after.len() == fields.len(),
+                "field count changed: {} -> {}",
+                fields.len(),
+                after.len()
+            );
             let buf = serialize(&mut d)?;
             let again = open_bytes(buf.clone(), None)?;
             anyhow::ensure!(form_fields(&again.doc).len() == fields.len(), "fields lost on save");
-            let page = fields.iter().flat_map(|f| f.widgets.iter()).map(|w| w.page).find(|p| *p >= 1).unwrap_or(1);
+            let page =
+                fields.iter().flat_map(|f| f.widgets.iter()).map(|w| w.page).find(|p| *p >= 1).unwrap_or(1);
             if rendered_before {
-                render_page_rgba(&buf, page, 300).map_err(|e| anyhow::anyhow!("filled page no longer renders: {e:#}"))?;
+                render_page_rgba(&buf, page, 300)
+                    .map_err(|e| anyhow::anyhow!("filled page no longer renders: {e:#}"))?;
             }
             let sels: Vec<PageSel> = (1..=pages).map(PageSel::plain).collect();
             let mut saved = assemble(vec![(d.clone(), sels)])?;
@@ -277,7 +300,8 @@ fn one_file(path: &Path) {
             let buf = serialize(&mut d)?;
             open_bytes(buf.clone(), None)?;
             if rendered_before {
-                render_page_rgba(&buf, 1, 300).map_err(|e| anyhow::anyhow!("flattened page no longer renders: {e:#}"))?;
+                render_page_rgba(&buf, 1, 300)
+                    .map_err(|e| anyhow::anyhow!("flattened page no longer renders: {e:#}"))?;
             }
             Ok(())
         });
@@ -290,7 +314,8 @@ fn one_file(path: &Path) {
             let opts = RedactOpts { dpi: 72.0, strip_metadata: true, prune_bookmarks: true };
             redact_pages(&mut d, &jobs, &opts)?;
             let buf = serialize(&mut d)?;
-            render_page_rgba(&buf, 1, 300).map_err(|e| anyhow::anyhow!("redacted page no longer renders: {e:#}"))?;
+            render_page_rgba(&buf, 1, 300)
+                .map_err(|e| anyhow::anyhow!("redacted page no longer renders: {e:#}"))?;
             anyhow::ensure!(text_runs(&d, 1)?.is_empty(), "text survived on a burned page");
             Ok(())
         });
@@ -321,12 +346,17 @@ struct Outcome {
 fn run_child(exe: &Path, file: &Path, timeout: Duration) -> Outcome {
     let started = Instant::now();
     let mut out = Outcome::default();
-    let tmp = std::env::temp_dir().join(format!("pdfaxe-corpus-{}-{:?}.out", std::process::id(), std::thread::current().id()));
+    let tmp = std::env::temp_dir().join(format!(
+        "pdfaxe-corpus-{}-{:?}.out",
+        std::process::id(),
+        std::thread::current().id()
+    ));
     let Ok(sink) = std::fs::File::create(&tmp) else {
         out.crashed_in = Some(("spawn".into(), "no temp file".into()));
         return out;
     };
-    let child = Command::new(exe).arg("--one").arg(file).stdout(Stdio::from(sink)).stderr(Stdio::null()).spawn();
+    let child =
+        Command::new(exe).arg("--one").arg(file).stdout(Stdio::from(sink)).stderr(Stdio::null()).spawn();
     let Ok(mut child) = child else {
         out.crashed_in = Some(("spawn".into(), "could not start".into()));
         return out;
@@ -351,7 +381,8 @@ fn run_child(exe: &Path, file: &Path, timeout: Duration) -> Outcome {
             current = name.to_owned();
         } else if let Some(rest) = line.strip_prefix("STAGE ") {
             let mut parts = rest.splitn(3, ' ');
-            let (name, kind, detail) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+            let (name, kind, detail) =
+                (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
             if kind != "ok" {
                 out.problems.push((name.to_owned(), kind.to_owned(), detail.to_owned()));
             }
@@ -423,7 +454,8 @@ fn whole_folder(folder: &Path, jobs: usize, timeout: Duration, report: Option<&P
     let mut lines: Vec<String> = Vec::new();
     let mut hunted = 0usize;
     let (mut opened, mut locked, mut gap, mut clean) = (0usize, 0usize, 0usize, 0usize);
-    let (mut with_forms, mut fields_total, mut filled_total, mut refused_total) = (0usize, 0usize, 0usize, 0usize);
+    let (mut with_forms, mut fields_total, mut filled_total, mut refused_total) =
+        (0usize, 0usize, 0usize, 0usize);
     let mut refusals: Vec<String> = Vec::new();
     let mut open_errors: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut slow_stages: Vec<(u128, String)> = Vec::new();
@@ -532,10 +564,10 @@ fn whole_folder(folder: &Path, jobs: usize, timeout: Duration, report: Option<&P
     }
 
     print!("{text}");
-    if let Some(report) = report {
-        if let Err(e) = std::fs::write(report, &text) {
-            eprintln!("couldn't write {}: {e}", report.display());
-        }
+    if let Some(report) = report
+        && let Err(e) = std::fs::write(report, &text)
+    {
+        eprintln!("couldn't write {}: {e}", report.display());
     }
     hunted > 0
 }

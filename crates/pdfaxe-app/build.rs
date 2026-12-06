@@ -3,10 +3,10 @@ fn main() {
     // old it is - it has no network code and cannot ask whether an update
     // exists. Release builds pass SOURCE_DATE_EPOCH = the commit time, which
     // keeps the stamp reproducible and re-runs this script when it changes.
-    let secs = std::env::var("SOURCE_DATE_EPOCH")
-        .ok()
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs()));
+    let secs =
+        std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|s| s.trim().parse::<u64>().ok()).or_else(|| {
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs())
+        });
     if let Some(secs) = secs {
         println!("cargo:rustc-env=PDFAXE_BUILD_DAYS={}", secs / 86_400);
     }

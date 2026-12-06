@@ -39,7 +39,9 @@ impl PdfaxeApp {
                         ui.text_edit_singleline(&mut self.wm_text);
                         ui.end_row();
                         ui.label("Pages");
-                        ui.add(egui::TextEdit::singleline(&mut self.wm_pages).hint_text("all — or e.g. 1-3,5"));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.wm_pages).hint_text("all — or e.g. 1-3,5"),
+                        );
                         ui.end_row();
                     });
                     ui.label(
@@ -102,7 +104,8 @@ impl PdfaxeApp {
                 return;
             }
         };
-        let opts = StampOpts { size: self.wm_size, gray: self.wm_gray, alpha: self.wm_alpha, angle: self.wm_angle };
+        let opts =
+            StampOpts { size: self.wm_size, gray: self.wm_gray, alpha: self.wm_alpha, angle: self.wm_angle };
         let text = self.wm_text.clone();
         let Some(open) = &mut self.open else { return };
         match open.edit_doc("watermark", |doc| watermark(doc, &pages, &text, &opts)) {
@@ -135,7 +138,8 @@ impl PdfaxeApp {
 
     pub(crate) fn strip_metadata_now(&mut self) {
         let Some(open) = &mut self.open else { return };
-        let stripped = open.edit_doc_if("strip metadata", |doc| Ok(strip_metadata(doc)), |rep| !rep.is_empty());
+        let stripped =
+            open.edit_doc_if("strip metadata", |doc| Ok(strip_metadata(doc)), |rep| !rep.is_empty());
         self.status = match stripped {
             Ok(rep) if rep.is_empty() => "No document metadata to strip.".into(),
             Ok(rep) => format!("Stripped {}", describe_strip(&rep)),
@@ -189,8 +193,9 @@ impl PdfaxeApp {
                 true
             }
             Err(e) => {
-                self.status =
-                    format!("Redaction failed — nothing was changed, and the boxes are still unburned: {e:#}");
+                self.status = format!(
+                    "Redaction failed — nothing was changed, and the boxes are still unburned: {e:#}"
+                );
                 false
             }
         }
@@ -225,7 +230,13 @@ impl PdfaxeApp {
     }
 
     /// Left panel: the page list, with the page-level actions.
-    pub(crate) fn page_list(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, pal: &theme::Palette, frame: egui::Frame) {
+    pub(crate) fn page_list(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        pal: &theme::Palette,
+        frame: egui::Frame,
+    ) {
         let last_selected = self.last_selected;
         let Some(open) = &mut self.open else { return };
         let mut move_up: Option<usize> = None;
@@ -236,7 +247,12 @@ impl PdfaxeApp {
 
         egui::Panel::left("pages").resizable(true).default_size(240.0).frame(frame).show(ui, |ui| {
             ui.add_space(2.0);
-            ui.label(egui::RichText::new(format!("{} PAGES", open.rows.len())).color(pal.text_weak).small().strong());
+            ui.label(
+                egui::RichText::new(format!("{} PAGES", open.rows.len()))
+                    .color(pal.text_weak)
+                    .small()
+                    .strong(),
+            );
             ui.add_space(4.0);
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for i in 0..open.rows.len() {
@@ -299,9 +315,11 @@ impl PdfaxeApp {
                         } else {
                             format!("Page {} · was {page}", i + 1)
                         };
-                        ui.label(
-                            egui::RichText::new(label).small().color(if is_sel { pal.text } else { pal.text_weak }),
-                        );
+                        ui.label(egui::RichText::new(label).small().color(if is_sel {
+                            pal.text
+                        } else {
+                            pal.text_weak
+                        }));
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             if ui.small_button("Up").on_hover_text("Move this page up").clicked() {
@@ -310,7 +328,11 @@ impl PdfaxeApp {
                             if ui.small_button("Down").on_hover_text("Move this page down").clicked() {
                                 move_down = Some(i);
                             }
-                            if ui.small_button("Rotate").on_hover_text("Turn this page 90° clockwise").clicked() {
+                            if ui
+                                .small_button("Rotate")
+                                .on_hover_text("Turn this page 90° clockwise")
+                                .clicked()
+                            {
                                 rotate = Some(i);
                             }
                             if ui
@@ -389,9 +411,11 @@ impl PdfaxeApp {
             ui.add_space(2.0);
             ui.label(egui::RichText::new("TEXT ON THIS PAGE").color(pal.text_weak).small().strong());
             ui.label(
-                egui::RichText::new("Same font · paragraphs re-wrap when detected, other lines reflow in place.")
-                    .color(pal.text_weak)
-                    .small(),
+                egui::RichText::new(
+                    "Same font · paragraphs re-wrap when detected, other lines reflow in place.",
+                )
+                .color(pal.text_weak)
+                .small(),
             );
             ui.add_space(6.0);
 
@@ -413,7 +437,8 @@ impl PdfaxeApp {
                     };
                     let mut resp = ui.selectable_label(open.selected_run == Some(i), text);
                     if !run.editable {
-                        resp = resp.on_hover_text("Read-only — this text can be found and redacted, but not edited");
+                        resp = resp
+                            .on_hover_text("Read-only — this text can be found and redacted, but not edited");
                     }
                     if resp.clicked() {
                         open.selected_run = Some(i);
@@ -452,7 +477,9 @@ impl PdfaxeApp {
                     apply_edit = Some(run.clone());
                 }
             } else {
-                ui.label(egui::RichText::new("Select a line here or click text on the page.").color(pal.text_weak));
+                ui.label(
+                    egui::RichText::new("Select a line here or click text on the page.").color(pal.text_weak),
+                );
             }
         });
 
@@ -619,7 +646,11 @@ impl PdfaxeApp {
                         let size = egui::vec2(display_w, display_w * ph / pw.max(1.0));
                         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
                         response.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::WidgetType::Other, true, format!("Page {} content", i + 1))
+                            egui::WidgetInfo::labeled(
+                                egui::WidgetType::Other,
+                                true,
+                                format!("Page {} content", i + 1),
+                            )
                         });
 
                         if scroll_to == Some(i) {
@@ -633,8 +664,8 @@ impl PdfaxeApp {
                         }
                         keep_textures.insert(pg);
 
-                        let want_px = (((display_w * ctx.pixels_per_point() / RENDER_STEP_PX).ceil() * RENDER_STEP_PX)
-                            as u32)
+                        let want_px = (((display_w * ctx.pixels_per_point() / RENDER_STEP_PX).ceil()
+                            * RENDER_STEP_PX) as u32)
                             .clamp(MIN_RENDER_PX, MAX_RENDER_PX);
                         let has_current = open.textures.get(&pg).is_some_and(|(_, w)| *w == want_px);
                         if !has_current && !open.render_errors.contains_key(&pg) {
@@ -699,7 +730,8 @@ impl PdfaxeApp {
                         // page's bottom-left). Text runs live in user space;
                         // `view` converts between the two.
                         let s = rect.width() / pw.max(1.0);
-                        let to_display = |pos: egui::Pos2| ((pos.x - rect.min.x) / s, ph - (pos.y - rect.min.y) / s);
+                        let to_display =
+                            |pos: egui::Pos2| ((pos.x - rect.min.x) / s, ph - (pos.y - rect.min.y) / s);
                         let display_rect_to_screen = |dx: f32, dy: f32, dw: f32, dh: f32| {
                             egui::Rect::from_min_size(
                                 egui::pos2(rect.min.x + dx * s, rect.min.y + (ph - dy - dh) * s),
@@ -708,50 +740,52 @@ impl PdfaxeApp {
                         };
                         let run_box = |run: &TextRun| -> (f32, f32, f32, f32) {
                             let ds = run.display_size.max(1.0);
-                            let width_est =
-                                run.width.unwrap_or_else(|| run.text.chars().count() as f32 * ds * 0.55).max(12.0);
+                            let width_est = run
+                                .width
+                                .unwrap_or_else(|| run.text.chars().count() as f32 * ds * 0.55)
+                                .max(12.0);
                             (run.x, run.y - ds * 0.25, width_est, ds * 1.3)
                         };
 
                         // Click text on any page to select it for editing.
-                        if mode == Mode::EditText {
-                            if let (true, Some(pos)) = (response.clicked(), response.interact_pointer_pos()) {
-                                let (dx, dy) = to_display(pos);
-                                let (ux, uy) = view.from_display(dx, dy);
-                                open.ensure_runs(pg);
-                                if let Some(runs) = open.runs_cache.get(&pg) {
-                                    let mut best: Option<(usize, f32)> = None;
-                                    for (ri, run) in runs.iter().enumerate() {
-                                        let (bx, by, bw, bh) = run_box(run);
-                                        let within_x = ux >= bx - 4.0 && ux <= bx + bw + 8.0;
-                                        let off = (uy - (by + bh * 0.5)).abs();
-                                        if within_x && off < bh && best.is_none_or(|(_, d)| off < d) {
-                                            best = Some((ri, off));
-                                        }
+                        if mode == Mode::EditText
+                            && let (true, Some(pos)) = (response.clicked(), response.interact_pointer_pos())
+                        {
+                            let (dx, dy) = to_display(pos);
+                            let (ux, uy) = view.from_display(dx, dy);
+                            open.ensure_runs(pg);
+                            if let Some(runs) = open.runs_cache.get(&pg) {
+                                let mut best: Option<(usize, f32)> = None;
+                                for (ri, run) in runs.iter().enumerate() {
+                                    let (bx, by, bw, bh) = run_box(run);
+                                    let within_x = ux >= bx - 4.0 && ux <= bx + bw + 8.0;
+                                    let off = (uy - (by + bh * 0.5)).abs();
+                                    if within_x && off < bh && best.is_none_or(|(_, d)| off < d) {
+                                        best = Some((ri, off));
                                     }
-                                    if let Some((ri, _)) = best {
-                                        open.selected = i;
-                                        open.selected_run = Some(ri);
-                                        open.edit_buffer = runs[ri].text.clone();
-                                    }
+                                }
+                                if let Some((ri, _)) = best {
+                                    open.selected = i;
+                                    open.selected_run = Some(ri);
+                                    open.edit_buffer = runs[ri].text.clone();
                                 }
                             }
                         }
 
                         // Highlight the selected run (text edit or search jump).
-                        if i == open.selected {
-                            if let Some(run) =
-                                open.selected_run.and_then(|ri| open.runs_cache.get(&pg).and_then(|r| r.get(ri)))
-                            {
-                                let (bx, by, bw, bh) = run_box(run);
-                                let (dx, dy, dw, dh) = view.rect_to_display(bx, by, bw, bh);
-                                ui.painter().rect_stroke(
-                                    display_rect_to_screen(dx, dy, dw, dh),
-                                    2.0,
-                                    egui::Stroke::new(2.0, theme::ACCENT_BRIGHT),
-                                    egui::StrokeKind::Outside,
-                                );
-                            }
+                        if i == open.selected
+                            && let Some(run) = open
+                                .selected_run
+                                .and_then(|ri| open.runs_cache.get(&pg).and_then(|r| r.get(ri)))
+                        {
+                            let (bx, by, bw, bh) = run_box(run);
+                            let (dx, dy, dw, dh) = view.rect_to_display(bx, by, bw, bh);
+                            ui.painter().rect_stroke(
+                                display_rect_to_screen(dx, dy, dw, dh),
+                                2.0,
+                                egui::Stroke::new(2.0, theme::ACCENT_BRIGHT),
+                                egui::StrokeKind::Outside,
+                            );
                         }
 
                         // Drag boxes to redact. Until they are burned they
@@ -769,43 +803,44 @@ impl PdfaxeApp {
                                     open.redact_drag = Some((pg, p, p));
                                 }
                             }
-                            if let Some((dpg, start, cur_prev)) = open.redact_drag {
-                                if dpg == pg {
-                                    // Follow the pointer even when it leaves the
-                                    // page or the window; the last known point
-                                    // is what a release outside commits.
-                                    let cur = response
-                                        .interact_pointer_pos()
-                                        .or_else(|| ctx.pointer_latest_pos())
-                                        .map(to_display)
-                                        .unwrap_or(cur_prev);
-                                    open.redact_drag = Some((dpg, start, cur));
-                                    let (x0, x1) = (start.0.min(cur.0).max(0.0), start.0.max(cur.0).min(pw));
-                                    let (y0, y1) = (start.1.min(cur.1).max(0.0), start.1.max(cur.1).min(ph));
-                                    let scr = display_rect_to_screen(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0));
-                                    ui.painter().rect_filled(scr, 0.0, unburned_fill);
-                                    ui.painter().rect_stroke(
-                                        scr,
-                                        0.0,
-                                        egui::Stroke::new(1.5, theme::ACCENT),
-                                        egui::StrokeKind::Outside,
-                                    );
-                                    if response.drag_stopped() {
-                                        if x1 - x0 > 2.0 && y1 - y0 > 2.0 {
-                                            open.redact_boxes
-                                                .push((pg, RedactRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }));
-                                        }
-                                        open.redact_drag = None;
+                            if let Some((dpg, start, cur_prev)) = open.redact_drag
+                                && dpg == pg
+                            {
+                                // Follow the pointer even when it leaves the
+                                // page or the window; the last known point
+                                // is what a release outside commits.
+                                let cur = response
+                                    .interact_pointer_pos()
+                                    .or_else(|| ctx.pointer_latest_pos())
+                                    .map(to_display)
+                                    .unwrap_or(cur_prev);
+                                open.redact_drag = Some((dpg, start, cur));
+                                let (x0, x1) = (start.0.min(cur.0).max(0.0), start.0.max(cur.0).min(pw));
+                                let (y0, y1) = (start.1.min(cur.1).max(0.0), start.1.max(cur.1).min(ph));
+                                let scr =
+                                    display_rect_to_screen(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0));
+                                ui.painter().rect_filled(scr, 0.0, unburned_fill);
+                                ui.painter().rect_stroke(
+                                    scr,
+                                    0.0,
+                                    egui::Stroke::new(1.5, theme::ACCENT),
+                                    egui::StrokeKind::Outside,
+                                );
+                                if response.drag_stopped() {
+                                    if x1 - x0 > 2.0 && y1 - y0 > 2.0 {
+                                        open.redact_boxes
+                                            .push((pg, RedactRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }));
                                     }
+                                    open.redact_drag = None;
                                 }
                             }
                         }
-                        let geom = PageGeom { rect, ph, s };
+                        let geom = PageGeom { page: pg, rect, ph, s };
                         if mode == Mode::Form {
-                            form_on_page(ui, &open.form, pg, &geom, &view, &response, pal, &mut page_action);
+                            form_on_page(ui, &open.form, &geom, &view, &response, pal, &mut page_action);
                         }
                         if mode == Mode::Add {
-                            add_on_page(ui, &mut self.add, pg, &geom, &response, &mut page_action);
+                            add_on_page(ui, &mut self.add, &geom, &response, &mut page_action);
                         }
 
                         // Unburned boxes stay visible in every mode: they
@@ -827,14 +862,15 @@ impl PdfaxeApp {
             });
             // A drag that ended on a frame where its page wasn't laid out
             // (scrolled away) must not linger forever.
-            if open.redact_drag.is_some() && ctx.input(|i| !i.pointer.any_down()) {
-                if let Some((dpg, start, cur)) = open.redact_drag.take() {
-                    let (pw, ph) = open.page_points.get(&dpg).copied().unwrap_or((595.0, 842.0));
-                    let (x0, x1) = (start.0.min(cur.0).max(0.0), start.0.max(cur.0).min(pw));
-                    let (y0, y1) = (start.1.min(cur.1).max(0.0), start.1.max(cur.1).min(ph));
-                    if x1 - x0 > 2.0 && y1 - y0 > 2.0 {
-                        open.redact_boxes.push((dpg, RedactRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }));
-                    }
+            if open.redact_drag.is_some()
+                && ctx.input(|i| !i.pointer.any_down())
+                && let Some((dpg, start, cur)) = open.redact_drag.take()
+            {
+                let (pw, ph) = open.page_points.get(&dpg).copied().unwrap_or((595.0, 842.0));
+                let (x0, x1) = (start.0.min(cur.0).max(0.0), start.0.max(cur.0).min(pw));
+                let (y0, y1) = (start.1.min(cur.1).max(0.0), start.1.max(cur.1).min(ph));
+                if x1 - x0 > 2.0 && y1 - y0 > 2.0 {
+                    open.redact_boxes.push((dpg, RedactRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }));
                 }
             }
 
@@ -849,10 +885,11 @@ impl PdfaxeApp {
                 ctx.request_repaint();
             }
             // Outside edit mode the page list follows the scroll position.
-            if scroll_to.is_none() && mode != Mode::EditText {
-                if let Some(t) = topmost {
-                    open.selected = t;
-                }
+            if scroll_to.is_none()
+                && mode != Mode::EditText
+                && let Some(t) = topmost
+            {
+                open.selected = t;
             }
         });
         if let Some(action) = page_action {

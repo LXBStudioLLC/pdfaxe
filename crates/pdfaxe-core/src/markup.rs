@@ -29,6 +29,9 @@ use crate::text::codec_for_font;
 /// Line spacing of added text, as a multiple of its size.
 pub const LINE_HEIGHT: f32 = 1.2;
 
+/// Text to the bytes a font wants in a content stream.
+type Encode = Box<dyn Fn(&str) -> Vec<u8>>;
+
 fn page_id(doc: &Document, page_no: u32) -> Result<ObjectId> {
     doc.get_pages().get(&page_no).copied().ok_or_else(|| anyhow!("page {page_no} out of range"))
 }
@@ -97,21 +100,20 @@ pub fn add_text(
         "Encoding" => "WinAnsiEncoding",
     };
     let codec = codec_for_font(doc, &helvetica);
-    let (font_id, encode, stand_in): (ObjectId, Box<dyn Fn(&str) -> Vec<u8>>, Option<String>) =
-        if codec.encode(&all).is_some() {
-            (doc.add_object(helvetica), Box::new(move |s: &str| codec.encode(s).unwrap_or_default()), None)
-        } else {
-            let embedded = embed_replacement(doc, "Helvetica", FontHints::default(), &chars)
-                .map_err(|e| anyhow!("no installed font has every character of that text ({e})"))?;
-            let map = embedded.encode;
-            (
-                embedded.font_id,
-                Box::new(move |s: &str| {
-                    s.chars().flat_map(|c| map.get(&c).copied().unwrap_or(0).to_be_bytes()).collect()
-                }),
-                Some(embedded.label),
-            )
-        };
+    let (font_id, encode, stand_in): (ObjectId, Encode, Option<String>) = if codec.encode(&all).is_some() {
+        (doc.add_object(helvetica), Box::new(move |s: &str| codec.encode(s).unwrap_or_default()), None)
+    } else {
+        let embedded = embed_replacement(doc, "Helvetica", FontHints::default(), &chars)
+            .map_err(|e| anyhow!("no installed font has every character of that text ({e})"))?;
+        let map = embedded.encode;
+        (
+            embedded.font_id,
+            Box::new(move |s: &str| {
+                s.chars().flat_map(|c| map.get(&c).copied().unwrap_or(0).to_be_bytes()).collect()
+            }),
+            Some(embedded.label),
+        )
+    };
     let font_name = free_resource_name(doc, page, "Font", "PAXT");
     add_page_resource(doc, page, "Font", &font_name, Object::Reference(font_id))?;
 
@@ -141,7 +143,13 @@ pub fn add_text(
 
 /// Draw freehand strokes on a page: each stroke is the path of the pen,
 /// in display points. Strokes are smoothed into curves.
-pub fn add_ink(doc: &mut Document, page_no: u32, strokes: &[Vec<(f32, f32)>], width: f32, rgb: [f32; 3]) -> Result<()> {
+pub fn add_ink(
+    doc: &mut Document,
+    page_no: u32,
+    strokes: &[Vec<(f32, f32)>],
+    width: f32,
+    rgb: [f32; 3],
+) -> Result<()> {
     let page = page_id(doc, page_no)?;
     let strokes: Vec<Vec<(f32, f32)>> = strokes
         .iter()
@@ -222,9 +230,12 @@ fn load_picture(path: &Path) -> Result<Picture> {
     }
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes.as_slice()));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader =
-        decoder.read_info().map_err(|e| anyhow!("{} is neither a JPEG nor a readable PNG: {e}", path.display()))?;
-    let size = reader.output_buffer_size().ok_or_else(|| anyhow!("PNG dimensions overflow in {}", path.display()))?;
+    let mut reader = decoder
+        .read_info()
+        .map_err(|e| anyhow!("{} is neither a JPEG nor a readable PNG: {e}", path.display()))?;
+    let size = reader
+        .output_buffer_size()
+        .ok_or_else(|| anyhow!("PNG dimensions overflow in {}", path.display()))?;
     let mut buf = vec![0u8; size];
     let info = reader.next_frame(&mut buf).map_err(|e| anyhow!("couldn't decode {}: {e}", path.display()))?;
     buf.truncate(info.buffer_size());
@@ -233,13 +244,15 @@ fn load_picture(path: &Path) -> Result<Picture> {
     }
     let (rgb, alpha): (Vec<u8>, Option<Vec<u8>>) = match info.color_type {
         png::ColorType::Rgb => (buf, None),
-        png::ColorType::Rgba => {
-            (buf.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect(), Some(buf.chunks_exact(4).map(|p| p[3]).collect()))
-        }
+        png::ColorType::Rgba => (
+            buf.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect(),
+            Some(buf.chunks_exact(4).map(|p| p[3]).collect()),
+        ),
         png::ColorType::Grayscale => (buf.iter().flat_map(|&g| [g, g, g]).collect(), None),
-        png::ColorType::GrayscaleAlpha => {
-            (buf.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0]]).collect(), Some(buf.chunks_exact(2).map(|p| p[1]).collect()))
-        }
+        png::ColorType::GrayscaleAlpha => (
+            buf.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0]]).collect(),
+            Some(buf.chunks_exact(2).map(|p| p[1]).collect()),
+        ),
         other => bail!("unsupported PNG color type {other:?} in {}", path.display()),
     };
     let alpha = match alpha {
@@ -308,7 +321,8 @@ pub fn add_image(doc: &mut Document, page_no: u32, image: &Path, area: (f32, f32
     let (rx, ry) = view.from_display(x + w, y);
     let (ux, uy) = view.from_display(x, y + h);
     let m = [rx - ox, ry - oy, ux - ox, uy - oy, ox, oy];
-    let ops = format!("{} cm\n{} Do", m.iter().map(|v| fmt(*v)).collect::<Vec<_>>().join(" "), name_token(&name));
+    let ops =
+        format!("{} cm\n{} Do", m.iter().map(|v| fmt(*v)).collect::<Vec<_>>().join(" "), name_token(&name));
     draw_on_page(doc, page, ops.as_bytes())
 }
 
@@ -361,11 +375,14 @@ mod tests {
         let before = ink(&rendered(&mut doc, 1), x, top - 40.0, 260.0, 40.0);
         assert_eq!(before, 0, "the spot is empty to begin with");
 
-        let stand_in = add_text(&mut doc, 1, (x, top), "Approved by A. Lovelace\nsecond line", size, [0.0, 0.0, 0.0]).unwrap();
+        let stand_in =
+            add_text(&mut doc, 1, (x, top), "Approved by A. Lovelace\nsecond line", size, [0.0, 0.0, 0.0])
+                .unwrap();
         assert_eq!(stand_in, None, "plain Latin text embeds no font");
 
         let runs = text_runs(&doc, 1).unwrap();
-        let first = runs.iter().find(|r| r.text == "Approved by A. Lovelace").expect("the new text is real text");
+        let first =
+            runs.iter().find(|r| r.text == "Approved by A. Lovelace").expect("the new text is real text");
         let second = runs.iter().find(|r| r.text == "second line").expect("and so is its second line");
         assert!((first.x - x).abs() < 0.5 && (first.y - (top - size * 0.8)).abs() < 0.5, "{first:?}");
         assert!((first.y - second.y - size * LINE_HEIGHT).abs() < 0.5);

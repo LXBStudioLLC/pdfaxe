@@ -16,7 +16,8 @@ use pdfaxe_core::lopdf::{Document, Object};
 use pdfaxe_core::render::{render_page_png, render_page_rgba};
 use pdfaxe_core::text::{text_runs, TextRun};
 use pdfaxe_core::{
-    extract_text, form_fields, info, load, open as open_pdf, page_views, rotate_pages, save as save_pdf, Protection,
+    extract_text, form_fields, info, load, open as open_pdf, page_views, rotate_pages, save as save_pdf,
+    Protection,
 };
 
 use super::shell::scripted::ScriptedShell;
@@ -115,8 +116,10 @@ fn click_nth(w: &mut Window, label: &str, n: usize) {
 /// their accessible name, so the item is matched by the start of its label.
 fn menu(w: &mut Window, menu: &str, item: &str) {
     click(w, menu);
-    w.get_by(|n| n.role() == Role::Button && n.label().is_some_and(|l| l == item || l.starts_with(&format!("{item} "))))
-        .click();
+    w.get_by(|n| {
+        n.role() == Role::Button && n.label().is_some_and(|l| l == item || l.starts_with(&format!("{item} ")))
+    })
+    .click();
     w.run();
 }
 
@@ -127,7 +130,12 @@ fn press(w: &mut Window, modifiers: egui::Modifiers, key: egui::Key) {
 
 /// Ask the window to close, as the title-bar X does. True if the app refused.
 fn request_close(w: &mut Window) -> bool {
-    w.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+    w.input_mut()
+        .viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .events
+        .push(egui::ViewportEvent::Close);
     w.step();
     w.output()
         .viewport_output
@@ -194,7 +202,12 @@ fn click_at(w: &mut Window, pos: egui::Pos2) {
 
 /// Is the rendered page mostly `want` (r, g, b predicate) inside this
 /// display-space box? Sampled on a grid, independent of the app's own maths.
-fn share_of_pixels(bytes: &[u8], page: u32, display_box: (f32, f32, f32, f32), want: impl Fn(u8, u8, u8) -> bool) -> f32 {
+fn share_of_pixels(
+    bytes: &[u8],
+    page: u32,
+    display_box: (f32, f32, f32, f32),
+    want: impl Fn(u8, u8, u8) -> bool,
+) -> f32 {
     let r = render_page_rgba(bytes, page, 900).unwrap();
     let scale = r.width as f32 / r.point_width;
     let (dx, dy, dw, dh) = display_box;
@@ -430,6 +443,50 @@ fn a_pdf_built_from_images_is_unsaved_work() {
     assert!(log(&shell).contains(&"pick_save_pdf(pdfaxe-output.pdf)".to_owned()), "{:?}", log(&shell));
 }
 
+// ------------------------------------------------------------------- merge
+
+#[test]
+fn pages_from_another_pdf_join_the_end_and_can_be_undone() {
+    let sb = Sandbox::new("merge");
+    let file = sb.copy("sample-a.pdf");
+    let other = sb.copy("sample-b.pdf");
+    let locked = sb.copy("encrypted-user-aes256.pdf");
+    let shell = ScriptedShell::default();
+    let mut w = launch(&shell, &[arg(&file)]);
+
+    // The list was changed first: page 1 removed. It must stay removed.
+    click_nth(&mut w, "Delete", 0);
+    assert_eq!(doc(&w).rows.len(), 4);
+
+    menu(&mut w, "File", "Add pages from another PDF…");
+    assert_eq!(doc(&w).rows.len(), 4, "cancelling the picker adds nothing");
+
+    shell.0.borrow_mut().open.push_back(locked);
+    menu(&mut w, "File", "Add pages from another PDF…");
+    assert_eq!(doc(&w).rows.len(), 4);
+    assert!(w.state().status.contains("password-protected"), "{}", w.state().status);
+
+    shell.0.borrow_mut().open.push_back(other.clone());
+    menu(&mut w, "File", "Add pages from another PDF…");
+    assert_eq!(doc(&w).rows.len(), 7, "{}", w.state().status);
+    assert_eq!(doc(&w).selected, 4, "the first new page is shown");
+    let new_page = doc(&w).rows[4].src_page;
+    assert!(extract_text(&doc(&w).doc, new_page).unwrap().contains("sample-b — page 1 of 3"));
+    assert_eq!(w.state().undo_redo_labels().0.as_deref(), Some("add pages"));
+
+    click(&mut w, "Undo");
+    assert_eq!(doc(&w).rows.len(), 4);
+    click(&mut w, "Redo");
+    assert_eq!(doc(&w).rows.len(), 7);
+
+    click(&mut w, "Save");
+    let saved = load(&file).unwrap();
+    assert_eq!(info(&saved).pages, 7);
+    assert!(extract_text(&saved, 1).unwrap().contains("sample-a — page 2 of 5"), "page 1 stayed deleted");
+    assert!(extract_text(&saved, 7).unwrap().contains("sample-b — page 3 of 3"));
+    assert_eq!(info(&load(&other).unwrap()).pages, 3, "the other file is only read");
+}
+
 // ------------------------------------------------------------- undo / redo
 
 #[test]
@@ -522,7 +579,10 @@ fn a_dragged_box_burns_exactly_what_it_covers() {
 
     let (_, run) = secret_run(&doc(&w).doc, 1);
     let secret_box = run_display_box(doc(&w), 1, &run);
-    assert!(share_of_pixels(&doc(&w).bytes, 1, secret_box, is_red) > 0.05, "the secret is red text before the burn");
+    assert!(
+        share_of_pixels(&doc(&w).bytes, 1, secret_box, is_red) > 0.05,
+        "the secret is red text before the burn"
+    );
     let target = run_screen_rect(&w, 1, &run).expand(6.0);
     drag(&mut w, target.min, target.max);
 
@@ -532,7 +592,8 @@ fn a_dragged_box_burns_exactly_what_it_covers() {
     assert_eq!(page, 1);
     let scale = doc(&w).page_points[&1].0 / page_rect(&w, 1).width();
     assert!(
-        (drawn.x - (secret_box.0 - 6.0 * scale)).abs() < 1.0 && (drawn.w - (secret_box.2 + 12.0 * scale)).abs() < 1.0,
+        (drawn.x - (secret_box.0 - 6.0 * scale)).abs() < 1.0
+            && (drawn.w - (secret_box.2 + 12.0 * scale)).abs() < 1.0,
         "the box runs from where the button went down to where it came up: {drawn:?} vs {secret_box:?}"
     );
     assert!(!doc(&w).edited(), "a drawn box is not a change to the document");
@@ -545,7 +606,10 @@ fn a_dragged_box_burns_exactly_what_it_covers() {
     assert!(share_of_pixels(&open.bytes, 1, secret_box, is_black) > 0.95, "the covered area is black");
     assert!(share_of_pixels(&open.bytes, 1, secret_box, is_red) < 0.01);
     let below = (secret_box.0, secret_box.1 - 3.0 * secret_box.3, secret_box.2, secret_box.3);
-    assert!(share_of_pixels(&open.bytes, 1, below, is_black) < 0.2, "nothing outside the box was blacked out");
+    assert!(
+        share_of_pixels(&open.bytes, 1, below, is_black) < 0.2,
+        "nothing outside the box was blacked out"
+    );
     assert!(open.doc.trailer.get(b"Info").is_err(), "metadata is stripped with the burn by default");
     assert!(extract_text(&open.doc, 2).unwrap().contains(SECRET), "other pages are untouched");
 
@@ -857,7 +921,10 @@ fn a_password_protected_file_prompts_and_is_never_overwritten_unprotected() {
     assert_eq!(doc(&w).protection, Protection::None);
     assert_eq!(
         log(&shell),
-        ["pick_save_pdf(encrypted-user-aes256-unprotected.pdf)", "pick_save_pdf(encrypted-user-aes256-unprotected.pdf)"]
+        [
+            "pick_save_pdf(encrypted-user-aes256-unprotected.pdf)",
+            "pick_save_pdf(encrypted-user-aes256-unprotected.pdf)"
+        ]
     );
 
     // From here on it is an ordinary file: Save writes in place, no dialog.
@@ -929,7 +996,10 @@ fn extract_and_export_write_what_the_list_shows_without_touching_the_document() 
     click(&mut w, "Extract…");
     let extracted = load(&part).unwrap();
     assert_eq!(info(&extracted).pages, 2);
-    assert!(extract_text(&extracted, 1).unwrap().contains("page 2 of 5"), "positions count the list as shown");
+    assert!(
+        extract_text(&extracted, 1).unwrap().contains("page 2 of 5"),
+        "positions count the list as shown"
+    );
     assert!(!w.state().extract_open);
 
     menu(&mut w, "File", "Extract pages…");
@@ -1032,7 +1102,8 @@ fn view_menu_switches_theme_and_zoom() {
 /// Where a form field's first widget is drawn on screen.
 fn field_screen_rect(w: &Window, name: &str) -> egui::Rect {
     let open = doc(w);
-    let field = open.form.fields().iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no field {name}"));
+    let field =
+        open.form.fields().iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no field {name}"));
     let widget = &field.widgets[0];
     let list_pos = open.rows.iter().position(|r| r.src_page == widget.page).unwrap() + 1;
     let (pw, ph) = open.page_points[&widget.page];
@@ -1047,7 +1118,11 @@ fn field_screen_rect(w: &Window, name: &str) -> egui::Rect {
 }
 
 fn field_value(document: &Document, name: &str) -> String {
-    form_fields(document).into_iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no field {name}")).value
+    form_fields(document)
+        .into_iter()
+        .find(|f| f.name == name)
+        .unwrap_or_else(|| panic!("no field {name}"))
+        .value
 }
 
 /// The panel's text box for the field titled `title`.
@@ -1154,7 +1229,10 @@ fn flattening_a_form_freezes_what_it_shows_and_can_be_undone() {
     click(&mut w, "Flatten form");
     assert!(w.state().status.starts_with("Flattened 3 field(s)"), "{}", w.state().status);
     assert!(form_fields(&doc(&w).doc).is_empty());
-    assert!(share_of_pixels(&doc(&w).bytes, 1, inside, is_dark) > 0.03, "what the field showed is still on the page");
+    assert!(
+        share_of_pixels(&doc(&w).bytes, 1, inside, is_dark) > 0.03,
+        "what the field showed is still on the page"
+    );
     w.get_by_label("This PDF has no form fields.");
 
     click(&mut w, "Undo");
@@ -1217,27 +1295,43 @@ fn text_a_signature_a_picture_and_ink_go_where_the_mouse_puts_them() {
     click_at(&mut w, at(300.0, 440.0));
     assert_eq!(w.state().undo_redo_labels().0.as_deref(), Some("signature"));
     // The stroke was a level line; placed 160 pt wide and centred on the click.
-    assert!(share_of_pixels(&doc(&w).bytes, 1, (225.0, 439.5, 150.0, 1.0), is_dark) > 0.9, "the ink is on the page");
-    assert!(share_of_pixels(&doc(&w).bytes, 1, (225.0, 450.0, 150.0, 10.0), is_dark) < 0.01, "and only there");
+    assert!(
+        share_of_pixels(&doc(&w).bytes, 1, (225.0, 439.5, 150.0, 1.0), is_dark) > 0.9,
+        "the ink is on the page"
+    );
+    assert!(
+        share_of_pixels(&doc(&w).bytes, 1, (225.0, 450.0, 150.0, 10.0), is_dark) < 0.01,
+        "and only there"
+    );
 
     // A picture is chosen from disk, then placed with a click.
     click(&mut w, "Picture");
     click(&mut w, "Choose picture…");
     assert!(w.state().add.picture.is_none(), "cancelling the picker chooses nothing");
-    shell.0.borrow_mut().image.push_back(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/icon-256.png"));
+    shell
+        .0
+        .borrow_mut()
+        .image
+        .push_back(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/icon-256.png"));
     click(&mut w, "Choose picture…");
     assert_eq!(w.state().add.picture.as_ref().map(|(_, size)| *size), Some((256, 256)));
     w.state_mut().add.picture_width = 100.0;
     click_at(&mut w, at(450.0, 520.0));
     assert_eq!(w.state().undo_redo_labels().0.as_deref(), Some("picture"));
     let not_paper = |r: u8, g: u8, b: u8| r < 235 || g < 235 || b < 235;
-    assert!(share_of_pixels(&doc(&w).bytes, 1, (410.0, 480.0, 80.0, 80.0), not_paper) > 0.3, "the picture is drawn");
+    assert!(
+        share_of_pixels(&doc(&w).bytes, 1, (410.0, 480.0, 80.0, 80.0), not_paper) > 0.3,
+        "the picture is drawn"
+    );
 
     // Freehand ink follows a drag.
     click(&mut w, "Draw");
     drag(&mut w, at(100.0, 430.0), at(200.0, 430.0));
     assert_eq!(w.state().undo_redo_labels().0.as_deref(), Some("drawing"));
-    assert!(share_of_pixels(&doc(&w).bytes, 1, (105.0, 429.5, 90.0, 1.0), is_dark) > 0.9, "the stroke is on the page");
+    assert!(
+        share_of_pixels(&doc(&w).bytes, 1, (105.0, 429.5, 90.0, 1.0), is_dark) > 0.9,
+        "the stroke is on the page"
+    );
 
     // Each addition is one step back.
     for _ in 0..4 {
@@ -1277,7 +1371,8 @@ fn text_a_signature_a_picture_and_ink_go_where_the_mouse_puts_them() {
 #[cfg(pdfaxe_shots)]
 #[test]
 fn screenshots() {
-    let out = PathBuf::from(std::env::var("PDFAXE_SHOTS_DIR").expect("set PDFAXE_SHOTS_DIR to an output folder"));
+    let out =
+        PathBuf::from(std::env::var("PDFAXE_SHOTS_DIR").expect("set PDFAXE_SHOTS_DIR to an output folder"));
     std::fs::create_dir_all(&out).unwrap();
     let shot = |w: &mut Window, name: &str| {
         w.run();
@@ -1343,7 +1438,8 @@ fn screenshots() {
 
     let mut w = launch_sized(&shell, &[arg(&file), "--add"], large);
     w.state_mut().add.text = "Approved 6 Dec 2026
-A. Lovelace".to_owned();
+A. Lovelace"
+        .to_owned();
     w.run();
     let page = page_rect(&w, 1);
     w.hover_at(page.left_top() + egui::vec2(180.0, 420.0));

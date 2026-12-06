@@ -21,8 +21,8 @@ use pdfaxe_core::lopdf::Document;
 use pdfaxe_core::render::{render_page_rgba_within, PATIENCE};
 use pdfaxe_core::text::{text_runs, TextRun};
 use pdfaxe_core::{
-    assemble, images_to_pdf, info, open as open_pdf, open_error, page_views, save as save_pdf, OpenError, Opened,
-    PageSel, PageView, Protection, RedactRect, StripReport,
+    assemble, images_to_pdf, info, open as open_pdf, open_error, page_views, save as save_pdf, OpenError,
+    Opened, PageSel, PageView, Protection, RedactRect, StripReport,
 };
 
 use dialogs::PasswordPrompt;
@@ -91,6 +91,9 @@ pub(crate) enum Mode {
     Redact,
 }
 
+/// A box being dragged out: (src page, start, current) in display points.
+type BoxDrag = (u32, (f32, f32), (f32, f32));
+
 struct OpenDoc {
     /// Where the document lives — a real file when `on_disk`, otherwise a
     /// placeholder name for an unsaved build (images → PDF).
@@ -129,10 +132,10 @@ struct OpenDoc {
     /// Redaction boxes drawn but not burned: (src page, box in display
     /// points). They are marks on screen only — nothing is redacted yet.
     redact_boxes: Vec<(u32, RedactRect)>,
-    /// In-progress box drag: (src page, start, current) in display points.
-    /// The current point is tracked every frame so a release outside the
-    /// window still commits the box where the pointer last was.
-    redact_drag: Option<(u32, (f32, f32), (f32, f32))>,
+    /// In-progress box drag. The current point is tracked every frame so a
+    /// release outside the window still commits the box where the pointer
+    /// last was.
+    redact_drag: Option<BoxDrag>,
     /// The document's form: its fields, and what is being typed into them.
     form: marks::FormUi,
 }
@@ -239,7 +242,11 @@ impl OpenDoc {
     /// completely or not at all: if `f` fails, panics, or leaves a document
     /// that cannot be written out, the document is put back exactly as it
     /// was and the error is returned.
-    fn edit_doc<T>(&mut self, label: &str, f: impl FnOnce(&mut Document) -> anyhow::Result<T>) -> anyhow::Result<T> {
+    fn edit_doc<T>(
+        &mut self,
+        label: &str,
+        f: impl FnOnce(&mut Document) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
         self.edit_doc_if(label, f, |_| true)
     }
 
@@ -261,7 +268,8 @@ impl OpenDoc {
                 return Ok((value, None));
             }
             let mut bytes = Vec::new();
-            doc.save_to(&mut bytes).map_err(|e| anyhow::anyhow!("the result could not be written out ({e})"))?;
+            doc.save_to(&mut bytes)
+                .map_err(|e| anyhow::anyhow!("the result could not be written out ({e})"))?;
             Ok((value, Some(bytes)))
         });
         match outcome {
@@ -361,7 +369,9 @@ fn describe_strip(rep: &StripReport) -> String {
 }
 
 fn has_extension(path: &Path, wanted: &[&str]) -> bool {
-    path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).is_some_and(|e| wanted.contains(&e.as_str()))
+    path.extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .is_some_and(|e| wanted.contains(&e.as_str()))
 }
 
 /// Render one page into a texture. A renderer panic is an error for this
@@ -549,16 +559,23 @@ impl PdfaxeApp {
             open.selected = i;
             open.scroll_to = Some(i);
         }
-        if let Some(q) = find {
-            if self.open.is_some() {
-                self.search_query = q;
-                self.run_search();
-                self.jump_to_hit();
-            }
+        if let Some(q) = find
+            && self.open.is_some()
+        {
+            self.search_query = q;
+            self.run_search();
+            self.jump_to_hit();
         }
     }
 
-    fn install_doc(&mut self, path: PathBuf, on_disk: bool, doc: Document, bytes: Vec<u8>, protection: Protection) {
+    fn install_doc(
+        &mut self,
+        path: PathBuf,
+        on_disk: bool,
+        doc: Document,
+        bytes: Vec<u8>,
+        protection: Protection,
+    ) {
         self.open = Some(OpenDoc::new(path, on_disk, doc, bytes, protection));
         self.search_results.clear();
         self.search_pos = 0;
@@ -579,7 +596,9 @@ impl PdfaxeApp {
                     Protection::Restricted => {
                         " — the file carries editing restrictions; copies saved from PDFAxe will not"
                     }
-                    Protection::Password => " — unlocked in memory only; anything you save is an unprotected copy",
+                    Protection::Password => {
+                        " — unlocked in memory only; anything you save is an unprotected copy"
+                    }
                 };
                 self.status = format!("Opened {} ({} pages){note}", path.display(), info(&doc).pages);
                 self.install_doc(path, true, doc, bytes, protection);
@@ -661,8 +680,12 @@ impl PdfaxeApp {
         open.selected = row;
         open.scroll_to = Some(row);
         open.selected_run = Some(hit.run);
-        open.edit_buffer =
-            open.runs_cache.get(&hit.page).and_then(|r| r.get(hit.run)).map(|r| r.text.clone()).unwrap_or_default();
+        open.edit_buffer = open
+            .runs_cache
+            .get(&hit.page)
+            .and_then(|r| r.get(hit.run))
+            .map(|r| r.text.clone())
+            .unwrap_or_default();
         self.status = format!(
             "Match {}/{} · page {} · {}",
             self.search_pos + 1,
@@ -697,7 +720,8 @@ impl PdfaxeApp {
     /// wins over images given alongside it; images alone become a new PDF.
     fn open_files(&mut self, files: &[PathBuf]) {
         let pdfs: Vec<&PathBuf> = files.iter().filter(|p| has_extension(p, &["pdf"])).collect();
-        let imgs: Vec<PathBuf> = files.iter().filter(|p| has_extension(p, &["png", "jpg", "jpeg"])).cloned().collect();
+        let imgs: Vec<PathBuf> =
+            files.iter().filter(|p| has_extension(p, &["png", "jpg", "jpeg"])).cloned().collect();
         if let Some(first) = pdfs.first() {
             if !self.confirm_discard("opening another file") {
                 return;
@@ -724,6 +748,54 @@ impl PdfaxeApp {
         let Some(path) = self.shell.pick_pdf() else { return };
         if self.confirm_discard("opening another file") {
             self.open_path(path);
+        }
+    }
+
+    /// File -> Add pages from another PDF: its pages join the end of the
+    /// page list, as one undoable step.
+    pub(crate) fn add_pages_dialog(&mut self) {
+        if self.open.is_none() {
+            return;
+        }
+        let Some(path) = self.shell.pick_pdf() else { return };
+        self.commit_typing();
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let other = match guard::catch("opening the other PDF", || open_pdf(&path, None)) {
+            Ok(other) => other,
+            Err(e) => {
+                self.status = match open_error(&e) {
+                    Some(OpenError::PasswordRequired) => format!(
+                        "{name} is password-protected. Open it on its own, save an unprotected copy, then add that."
+                    ),
+                    _ => format!("Couldn't add {name}: {e:#}"),
+                };
+                return;
+            }
+        };
+        let Some(open) = &mut self.open else { return };
+        let before = info(&open.doc).pages;
+        let added = info(&other.doc).pages;
+        let other_doc = other.doc;
+        let joined = open.edit_doc("add pages", move |doc| {
+            let all = |n: u32| (1..=n).map(PageSel::plain).collect::<Vec<_>>();
+            *doc = assemble(vec![(doc.clone(), all(before)), (other_doc, all(added))])?;
+            Ok(())
+        });
+        match joined {
+            Ok(()) => {
+                // The pages already here keep their numbers; the new ones follow.
+                let first_new = open.rows.len();
+                open.rows.extend((before + 1..=before + added).map(|p| Row { src_page: p }));
+                open.invalidate_all();
+                open.recompute_geometry();
+                open.selected = first_new;
+                open.scroll_to = Some(first_new);
+                self.search_dirty = true;
+                self.status = format!(
+                    "Added {added} page(s) from {name} at the end — move them with Up and Down · Ctrl+Z takes it back"
+                );
+            }
+            Err(e) => self.status = format!("Couldn't add {name} — nothing was changed: {e:#}"),
         }
     }
 
@@ -915,7 +987,9 @@ impl PdfaxeApp {
 
     fn after_time_travel(&mut self, mut msg: String, dropped_boxes: usize) {
         if dropped_boxes > 0 {
-            msg.push_str(&format!(" — {dropped_boxes} unburned redaction box(es) were cleared; draw them again"));
+            msg.push_str(&format!(
+                " — {dropped_boxes} unburned redaction box(es) were cleared; draw them again"
+            ));
         }
         self.status = msg;
         self.search_dirty = true;
@@ -935,8 +1009,10 @@ impl PdfaxeApp {
     pub(crate) fn app_icon(&mut self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
         if self.app_icon.is_none() {
             let icon = eframe::icon_data::from_png_bytes(APP_ICON_PNG).ok()?;
-            let image =
-                egui::ColorImage::from_rgba_unmultiplied([icon.width as usize, icon.height as usize], &icon.rgba);
+            let image = egui::ColorImage::from_rgba_unmultiplied(
+                [icon.width as usize, icon.height as usize],
+                &icon.rgba,
+            );
             self.app_icon = Some(ctx.load_texture("pdfaxe-icon", image, egui::TextureOptions::LINEAR));
         }
         self.app_icon.clone()
@@ -972,34 +1048,33 @@ impl PdfaxeApp {
         }
 
         // Keyboard page navigation (when nothing else wants the keys).
-        if !ctx.egui_wants_keyboard_input() {
-            if let Some(open) = &mut self.open {
-                if !open.rows.is_empty() {
-                    let (pgdn, pgup, home, end) = ctx.input(|i| {
-                        (
-                            i.key_pressed(egui::Key::PageDown),
-                            i.key_pressed(egui::Key::PageUp),
-                            i.key_pressed(egui::Key::Home),
-                            i.key_pressed(egui::Key::End),
-                        )
-                    });
-                    let last = open.rows.len() - 1;
-                    let target = if pgdn {
-                        Some((open.selected + 1).min(last))
-                    } else if pgup {
-                        Some(open.selected.saturating_sub(1))
-                    } else if home {
-                        Some(0)
-                    } else if end {
-                        Some(last)
-                    } else {
-                        None
-                    };
-                    if let Some(t) = target {
-                        open.selected = t;
-                        open.scroll_to = Some(t);
-                    }
-                }
+        if !ctx.egui_wants_keyboard_input()
+            && let Some(open) = &mut self.open
+            && !open.rows.is_empty()
+        {
+            let (pgdn, pgup, home, end) = ctx.input(|i| {
+                (
+                    i.key_pressed(egui::Key::PageDown),
+                    i.key_pressed(egui::Key::PageUp),
+                    i.key_pressed(egui::Key::Home),
+                    i.key_pressed(egui::Key::End),
+                )
+            });
+            let last = open.rows.len() - 1;
+            let target = if pgdn {
+                Some((open.selected + 1).min(last))
+            } else if pgup {
+                Some(open.selected.saturating_sub(1))
+            } else if home {
+                Some(0)
+            } else if end {
+                Some(last)
+            } else {
+                None
+            };
+            if let Some(t) = target {
+                open.selected = t;
+                open.scroll_to = Some(t);
             }
         }
     }
@@ -1023,7 +1098,8 @@ impl PdfaxeApp {
             self.rerun_search();
         }
 
-        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        let dropped: Vec<PathBuf> =
+            ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
         if !dropped.is_empty() {
             self.open_files(&dropped);
         }
@@ -1040,7 +1116,9 @@ impl PdfaxeApp {
                 ui.add_space(8.0);
                 self.menus(ui, &ctx);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(egui::RichText::new("local-only · no uploads · free forever").color(pal.text_weak));
+                    ui.label(
+                        egui::RichText::new("local-only · no uploads · free forever").color(pal.text_weak),
+                    );
                 });
             });
             ui.add_space(4.0);

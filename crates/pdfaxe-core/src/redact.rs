@@ -166,10 +166,7 @@ fn redact_page_inner(
 
     let page_map = doc.get_pages();
     let &page_id = page_map.get(&page_no).ok_or_else(|| anyhow!("page {page_no} out of range"))?;
-    let old = doc
-        .get_dictionary(page_id)
-        .map_err(|e| anyhow!("page dictionary unavailable: {e}"))?
-        .clone();
+    let old = doc.get_dictionary(page_id).map_err(|e| anyhow!("page dictionary unavailable: {e}"))?.clone();
 
     // Annotations that were on this page: remembered so their form fields
     // can be detached below.
@@ -228,7 +225,11 @@ fn redact_page_inner(
 
 /// Burn boxes on several pages and apply the document-level scrubbing the
 /// options ask for. `jobs` pairs each 1-based page with its boxes.
-pub fn redact_pages(doc: &mut Document, jobs: &[(u32, Vec<RedactRect>)], opts: &RedactOpts) -> Result<RedactReport> {
+pub fn redact_pages(
+    doc: &mut Document,
+    jobs: &[(u32, Vec<RedactRect>)],
+    opts: &RedactOpts,
+) -> Result<RedactReport> {
     if jobs.is_empty() {
         return Err(anyhow!("no pages to redact"));
     }
@@ -361,7 +362,9 @@ mod tests {
 
         let (dw, dh) = page_view(&doc, 1).unwrap().display_size();
         let rect = RedactRect { x: 10.0, y: 10.0, w: dw - 20.0, h: dh - 20.0 };
-        let mut report = redact_pages(&mut doc, &[(1, vec![rect])], &RedactOpts { dpi: 72.0, ..Default::default() }).unwrap();
+        let mut report =
+            redact_pages(&mut doc, &[(1, vec![rect])], &RedactOpts { dpi: 72.0, ..Default::default() })
+                .unwrap();
         assert!(report.fields_detached >= 3, "all three fields lived on page 1: {report:?}");
         report.metadata = StripReport::default();
 
@@ -371,7 +374,10 @@ mod tests {
         doc.save_to(&mut buf).unwrap();
         assert!(!buf.windows(11).any(|w| w == b"123-45-6789"), "field value leaked into the saved file");
         let re = Document::load_mem(&buf).unwrap();
-        assert!(!re.objects.values().any(|o| o.as_dict().is_ok_and(|d| d.get(b"FT").is_ok())), "no field dictionaries may remain");
+        assert!(
+            !re.objects.values().any(|o| o.as_dict().is_ok_and(|d| d.get(b"FT").is_ok())),
+            "no field dictionaries may remain"
+        );
     }
 
     #[test]
@@ -384,7 +390,10 @@ mod tests {
         ));
         let page = doc.get_dictionary_mut(p1).unwrap();
         page.set("Thumb", Object::Reference(thumb));
-        page.set("PieceInfo", dictionary! { "App" => dictionary! { "Private" => Object::string_literal("PIECE-PRIVATE") } });
+        page.set(
+            "PieceInfo",
+            dictionary! { "App" => dictionary! { "Private" => Object::string_literal("PIECE-PRIVATE") } },
+        );
         page.set("TrimBox", vec![10.into(), 10.into(), 500.into(), 800.into()]);
 
         let rect = secret_rect(&doc, 1);
@@ -423,7 +432,12 @@ mod tests {
         doc.save_to(&mut buf).unwrap();
         let img = crate::render::render_page_rgba(&buf, 1, 800).unwrap();
         let (dw, dh) = view.display_size();
-        assert!((img.point_width - dw).abs() < 0.5 && (img.point_height - dh).abs() < 0.5, "rebuilt page must keep the displayed size: {}x{} vs {dw}x{dh}", img.point_width, img.point_height);
+        assert!(
+            (img.point_width - dw).abs() < 0.5 && (img.point_height - dh).abs() < 0.5,
+            "rebuilt page must keep the displayed size: {}x{} vs {dw}x{dh}",
+            img.point_width,
+            img.point_height
+        );
         let sx = img.width as f32 / img.point_width;
         let sy = img.height as f32 / img.point_height;
         let sample = |dx: f32, dy: f32| -> (u8, u8, u8) {
@@ -435,7 +449,10 @@ mod tests {
         // Centre of where the text is displayed: black.
         let (tx, ty) = view.to_display(secret.x + 10.0, secret.y + 4.0);
         let (r, g, b) = sample(tx, ty);
-        assert!(r < 30 && g < 30 && b < 30, "burn must land on the displayed text, got {r},{g},{b} at ({tx},{ty})");
+        assert!(
+            r < 30 && g < 30 && b < 30,
+            "burn must land on the displayed text, got {r},{g},{b} at ({tx},{ty})"
+        );
         // A spot far from the text (displayed bottom-left region): white.
         let (r, g, b) = sample(dw * 0.5, 12.0);
         assert!(r > 200 && g > 200 && b > 200, "far from the box must stay paper, got {r},{g},{b}");
@@ -466,7 +483,9 @@ mod tests {
         doc.get_dictionary_mut(cat).unwrap().set("Outlines", Object::Reference(root));
 
         let rect = secret_rect(&doc, 1);
-        let report = redact_pages(&mut doc, &[(1, vec![rect])], &RedactOpts { dpi: 72.0, ..Default::default() }).unwrap();
+        let report =
+            redact_pages(&mut doc, &[(1, vec![rect])], &RedactOpts { dpi: 72.0, ..Default::default() })
+                .unwrap();
         assert_eq!(report.pages, vec![1]);
         assert_eq!(report.bookmarks_removed, 1);
         assert!(report.metadata.info);

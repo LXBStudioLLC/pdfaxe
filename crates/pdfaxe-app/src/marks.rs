@@ -13,8 +13,8 @@ use eframe::egui;
 use pdfaxe_core::forms::{has_xfa, OFF};
 use pdfaxe_core::lopdf::Document;
 use pdfaxe_core::{
-    add_image, add_ink, add_text, flatten_form, form_fields, image_size, set_field, signature_count, text_extent,
-    FieldKind, FieldWidget, FormField, PageView,
+    add_image, add_ink, add_text, flatten_form, form_fields, image_size, set_field, signature_count,
+    text_extent, FieldKind, FieldWidget, FormField, PageView,
 };
 
 use super::{guard, theme, Mode, PdfaxeApp};
@@ -25,6 +25,8 @@ const WHOLE_FORM_LIMIT: usize = 300;
 /// Where a page is on screen, for converting between the mouse and display
 /// space (points from the bottom-left of the page as shown).
 pub(crate) struct PageGeom {
+    /// Source page number.
+    pub page: u32,
     pub rect: egui::Rect,
     /// Height of the displayed page, points.
     pub ph: f32,
@@ -84,7 +86,8 @@ impl FormUi {
         if self.read.as_ref().is_some_and(|(at, _)| *at == rev) {
             return;
         }
-        let read = guard::catch("reading the form", || Ok((form_fields(doc), signature_count(doc), has_xfa(doc))));
+        let read =
+            guard::catch("reading the form", || Ok((form_fields(doc), signature_count(doc), has_xfa(doc))));
         let (fields, signatures, xfa) = read.unwrap_or_default();
         self.read = Some((rev, fields));
         self.signatures = signatures;
@@ -144,7 +147,9 @@ fn click_on_widget(field: &FormField, widget: &FieldWidget) -> PageAction {
                 // A radio button that is already chosen stays chosen.
                 (true, FieldKind::Radio) => PageAction::SelectField { name, focus: false },
                 (true, _) => PageAction::SetField { name, value: OFF.to_owned() },
-                (false, _) => PageAction::SetField { name, value: stands_for.unwrap_or_else(|| "yes".to_owned()) },
+                (false, _) => {
+                    PageAction::SetField { name, value: stands_for.unwrap_or_else(|| "yes".to_owned()) }
+                }
             }
         }
         _ => PageAction::SelectField { name, focus: true },
@@ -155,13 +160,13 @@ fn click_on_widget(field: &FormField, widget: &FieldWidget) -> PageAction {
 pub(crate) fn form_on_page(
     ui: &egui::Ui,
     form: &FormUi,
-    page: u32,
     geom: &PageGeom,
     view: &PageView,
     response: &egui::Response,
     pal: &theme::Palette,
     action: &mut Option<PageAction>,
 ) {
+    let page = geom.page;
     let pointer = response.hover_pos();
     let clicked_at = if response.clicked() { response.interact_pointer_pos() } else { None };
     let mut over_fillable = false;
@@ -260,8 +265,10 @@ impl AddUi {
     /// centred on `centre` (display points).
     fn signature_at(&self, centre: (f32, f32)) -> Vec<Vec<(f32, f32)>> {
         let points = || self.signature.iter().flatten();
-        let (min_x, max_x) = points().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| (lo.min(p.0), hi.max(p.0)));
-        let (min_y, max_y) = points().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| (lo.min(p.1), hi.max(p.1)));
+        let (min_x, max_x) =
+            points().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| (lo.min(p.0), hi.max(p.0)));
+        let (min_y, max_y) =
+            points().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| (lo.min(p.1), hi.max(p.1)));
         if !(min_x.is_finite() && min_y.is_finite()) {
             return Vec::new();
         }
@@ -271,7 +278,10 @@ impl AddUi {
             .iter()
             .map(|stroke| {
                 // The pad's y runs down the screen; the page's runs up.
-                stroke.iter().map(|p| (centre.0 + (p.0 - mid_x) * scale, centre.1 - (p.1 - mid_y) * scale)).collect()
+                stroke
+                    .iter()
+                    .map(|p| (centre.0 + (p.0 - mid_x) * scale, centre.1 - (p.1 - mid_y) * scale))
+                    .collect()
             })
             .collect()
     }
@@ -310,11 +320,11 @@ fn paint_stroke(painter: &egui::Painter, points: Vec<egui::Pos2>, width: f32, co
 pub(crate) fn add_on_page(
     ui: &egui::Ui,
     add: &mut AddUi,
-    page: u32,
     geom: &PageGeom,
     response: &egui::Response,
     action: &mut Option<PageAction>,
 ) {
+    let page = geom.page;
     let ctx = ui.ctx().clone();
     let hover = response.hover_pos();
     if hover.is_some() {
@@ -368,9 +378,15 @@ pub(crate) fn add_on_page(
             }
             if let Some(pos) = clicked_at {
                 *action = Some(if ready {
-                    PageAction::PlaceInk { page, strokes: add.signature_at(geom.to_display(pos)), what: "signature" }
+                    PageAction::PlaceInk {
+                        page,
+                        strokes: add.signature_at(geom.to_display(pos)),
+                        what: "signature",
+                    }
                 } else {
-                    PageAction::Hint("Draw your signature in the pad on the right first, then click on the page.")
+                    PageAction::Hint(
+                        "Draw your signature in the pad on the right first, then click on the page.",
+                    )
                 });
             }
         }
@@ -386,7 +402,12 @@ pub(crate) fn add_on_page(
                 let (x, y, w, h) = area(pos, pixels);
                 let on_screen = geom.rect_to_screen(x, y, w, h);
                 ui.painter().rect_filled(on_screen, 0.0, theme::ACCENT.gamma_multiply(0.10));
-                ui.painter().rect_stroke(on_screen, 0.0, egui::Stroke::new(1.0, ghost), egui::StrokeKind::Outside);
+                ui.painter().rect_stroke(
+                    on_screen,
+                    0.0,
+                    egui::Stroke::new(1.0, ghost),
+                    egui::StrokeKind::Outside,
+                );
                 ui.painter().text(
                     on_screen.center(),
                     egui::Align2::CENTER_CENTER,
@@ -398,7 +419,9 @@ pub(crate) fn add_on_page(
             if let Some(pos) = clicked_at {
                 *action = Some(match pixels {
                     Some(pixels) => PageAction::PlaceImage { page, area: area(pos, pixels) },
-                    None => PageAction::Hint("Choose a picture in the panel on the right first, then click on the page."),
+                    None => PageAction::Hint(
+                        "Choose a picture in the panel on the right first, then click on the page.",
+                    ),
                 });
             }
         }
@@ -412,28 +435,31 @@ pub(crate) fn add_on_page(
                 }
             }
             let mut finished = false;
-            if let Some((on_page, points)) = &mut add.stroke {
-                if *on_page == page {
-                    if let Some(pos) = response.interact_pointer_pos().or_else(|| ctx.pointer_latest_pos()) {
-                        let next = geom.to_display(pos);
-                        let moved = points.last().is_none_or(|last| {
-                            (last.0 - next.0).abs() + (last.1 - next.1).abs() > 0.6 / geom.s.max(0.1)
-                        });
-                        if moved {
-                            points.push(next);
-                        }
+            if let Some((on_page, points)) = &mut add.stroke
+                && *on_page == page
+            {
+                if let Some(pos) = response.interact_pointer_pos().or_else(|| ctx.pointer_latest_pos()) {
+                    let next = geom.to_display(pos);
+                    let moved = points.last().is_none_or(|last| {
+                        (last.0 - next.0).abs() + (last.1 - next.1).abs() > 0.6 / geom.s.max(0.1)
+                    });
+                    if moved {
+                        points.push(next);
                     }
-                    let on_screen = points.iter().map(|p| geom.to_screen(*p)).collect();
-                    paint_stroke(ui.painter(), on_screen, add.pen * geom.s, ink);
-                    finished = response.drag_stopped();
                 }
+                let on_screen = points.iter().map(|p| geom.to_screen(*p)).collect();
+                paint_stroke(ui.painter(), on_screen, add.pen * geom.s, ink);
+                finished = response.drag_stopped();
             }
             if finished {
                 *action = add.take_stray_stroke();
             } else if let Some(pos) = clicked_at {
                 // A click without a drag is a dot.
-                *action =
-                    Some(PageAction::PlaceInk { page, strokes: vec![vec![geom.to_display(pos)]], what: "drawing" });
+                *action = Some(PageAction::PlaceInk {
+                    page,
+                    strokes: vec![vec![geom.to_display(pos)]],
+                    what: "drawing",
+                });
             }
         }
     }
@@ -445,7 +471,9 @@ fn colour_row(ui: &mut egui::Ui, colour: &mut [f32; 3]) {
         for (name, rgb) in INKS {
             let chosen = *colour == rgb;
             let (rect, response) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::click());
-            response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, chosen, name));
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, chosen, name)
+            });
             ui.painter().rect_filled(rect.shrink(3.0), 2.0, colour32(rgb));
             if chosen {
                 ui.painter().rect_stroke(
@@ -540,7 +568,8 @@ impl PdfaxeApp {
         let Some(open) = &mut self.open else { return };
         open.form.refresh(&open.doc, open.rev);
         let fields: Vec<FormField> = open.form.fields().to_vec();
-        let position: HashMap<u32, usize> = open.rows.iter().enumerate().map(|(i, r)| (r.src_page, i)).collect();
+        let position: HashMap<u32, usize> =
+            open.rows.iter().enumerate().map(|(i, r)| (r.src_page, i)).collect();
         let current = open.rows.get(open.selected).map(|r| r.src_page);
         let focus = open.form.focus.take();
         let reveal = std::mem::take(&mut open.form.reveal);
@@ -853,11 +882,10 @@ impl PdfaxeApp {
                             points.push(next);
                         }
                     }
-                    if response.drag_stopped() || (add.pad_stroke.is_some() && ui.input(|i| !i.pointer.any_down())) {
-                        if let Some(points) = add.pad_stroke.take() {
+                    if (response.drag_stopped() || (add.pad_stroke.is_some() && ui.input(|i| !i.pointer.any_down())))
+                        && let Some(points) = add.pad_stroke.take() {
                             add.signature.push(points);
                         }
-                    }
                     let ink = colour32(add.colour);
                     for stroke in add.signature.iter().chain(add.pad_stroke.iter()) {
                         let points = stroke.iter().map(|p| egui::pos2(rect.min.x + p.0, rect.min.y + p.1)).collect();
@@ -927,16 +955,14 @@ impl PdfaxeApp {
             }
         });
 
-        if choose_picture {
-            if let Some(path) = self.shell.pick_image() {
-                match guard::catch("reading the picture", || image_size(&path)) {
-                    Ok((w, h)) => {
-                        // Natural size at 96 px per inch, within reason.
-                        self.add.picture_width = (w as f32 * 0.75).clamp(24.0, 300.0);
-                        self.add.picture = Some((path, (w, h)));
-                    }
-                    Err(e) => self.status = format!("That picture can't be used: {e:#}"),
+        if choose_picture && let Some(path) = self.shell.pick_image() {
+            match guard::catch("reading the picture", || image_size(&path)) {
+                Ok((w, h)) => {
+                    // Natural size at 96 px per inch, within reason.
+                    self.add.picture_width = (w as f32 * 0.75).clamp(24.0, 300.0);
+                    self.add.picture = Some((path, (w, h)));
                 }
+                Err(e) => self.status = format!("That picture can't be used: {e:#}"),
             }
         }
     }
@@ -965,7 +991,9 @@ impl PdfaxeApp {
                 let (text, size, colour) = (self.add.text.clone(), self.add.text_size, self.add.colour);
                 self.place(page, "added text", "Text added", |doc| {
                     add_text(doc, page, at, &text, size, colour).map(|font| {
-                        font.map(|font| format!(" · characters Helvetica does not have are set in embedded {font}"))
+                        font.map(|font| {
+                            format!(" · characters Helvetica does not have are set in embedded {font}")
+                        })
                     })
                 });
             }
@@ -976,7 +1004,9 @@ impl PdfaxeApp {
             }
             PageAction::PlaceImage { page, area } => {
                 let Some((path, _)) = self.add.picture.clone() else { return };
-                self.place(page, "picture", "Picture placed", |doc| add_image(doc, page, &path, area).map(|()| None));
+                self.place(page, "picture", "Picture placed", |doc| {
+                    add_image(doc, page, &path, area).map(|()| None)
+                });
             }
         }
     }

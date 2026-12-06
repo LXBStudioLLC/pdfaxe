@@ -160,7 +160,8 @@ impl PdfaxeApp {
         let open = self.open.as_ref().context("no document is open")?;
         let count = open.rows.len() as u32;
         anyhow::ensure!(count > 0, "every page is deleted");
-        let positions: Vec<u32> = if expr.trim().is_empty() { (1..=count).collect() } else { parse_ranges(expr, count)? };
+        let positions: Vec<u32> =
+            if expr.trim().is_empty() { (1..=count).collect() } else { parse_ranges(expr, count)? };
         Ok(positions.into_iter().map(|p| (p, open.rows[p as usize - 1].clone())).collect())
     }
 
@@ -178,12 +179,16 @@ impl PdfaxeApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Pages");
-                    ui.add(egui::TextEdit::singleline(&mut self.extract_ranges).hint_text("all — or e.g. 1-3,5"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.extract_ranges).hint_text("all — or e.g. 1-3,5"),
+                    );
                 });
                 ui.label(
-                    egui::RichText::new("Positions in the page list as it is now. The open document is not changed.")
-                        .color(pal.text_weak)
-                        .small(),
+                    egui::RichText::new(
+                        "Positions in the page list as it is now. The open document is not changed.",
+                    )
+                    .color(pal.text_weak)
+                    .small(),
                 );
                 ui.checkbox(&mut self.extract_single, "One file per page");
                 ui.add_space(6.0);
@@ -221,7 +226,11 @@ impl PdfaxeApp {
                     save(&mut one, &out)
                 })?;
             }
-            Ok(Some(format!("Extracted {} page(s) as separate files into {}", picked.len(), folder.display())))
+            Ok(Some(format!(
+                "Extracted {} page(s) as separate files into {}",
+                picked.len(),
+                folder.display()
+            )))
         } else {
             let Some(out) = self.shell.pick_save_pdf(&format!("{stem}-pages.pdf"), dir.as_deref()) else {
                 return Ok(None);
@@ -249,7 +258,9 @@ impl PdfaxeApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Pages");
-                    ui.add(egui::TextEdit::singleline(&mut self.export_ranges).hint_text("all — or e.g. 1-3,5"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.export_ranges).hint_text("all — or e.g. 1-3,5"),
+                    );
                 });
                 ui.horizontal(|ui| {
                     ui.label("Resolution");
@@ -286,8 +297,10 @@ impl PdfaxeApp {
         let picked = self.rows_for(&self.export_ranges)?;
         let (stem, bytes, widths) = {
             let open = self.open.as_ref().context("no document is open")?;
-            let widths: Vec<f32> =
-                picked.iter().map(|(_, row)| open.page_points.get(&row.src_page).map_or(612.0, |s| s.0)).collect();
+            let widths: Vec<f32> = picked
+                .iter()
+                .map(|(_, row)| open.page_points.get(&row.src_page).map_or(612.0, |s| s.0))
+                .collect();
             (file_stem(&open.path), open.bytes.clone(), widths)
         };
         let Some(folder) = self.shell.pick_folder() else { return Ok(None) };

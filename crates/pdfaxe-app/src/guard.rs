@@ -27,7 +27,9 @@ pub fn panic_text(payload: &(dyn Any + Send)) -> String {
 pub fn catch<T>(what: &str, f: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(result) => result,
-        Err(payload) => Err(anyhow::anyhow!("internal error during {what}: {}", panic_text(payload.as_ref()))),
+        Err(payload) => {
+            Err(anyhow::anyhow!("internal error during {what}: {}", panic_text(payload.as_ref())))
+        }
     }
 }
 

@@ -7,16 +7,41 @@ use std::path::Path;
 /// talk to a directory server. A program has to name one of these - in its
 /// import table or in a `LoadLibrary` call - before it can reach a network.
 pub const NETWORK_LIBRARIES: &[&str] = &[
-    "ws2_32", "wsock32", "mswsock", "winhttp", "wininet", "urlmon", "iphlpapi", "dnsapi", "httpapi",
-    "webio", "rasapi32", "netapi32", "wldap32", "winsock",
+    "ws2_32", "wsock32", "mswsock", "winhttp", "wininet", "urlmon", "iphlpapi", "dnsapi", "httpapi", "webio",
+    "rasapi32", "netapi32", "wldap32", "winsock",
 ];
 
 /// Crates that would give the code a network client. Checked against the
 /// lockfile, which lists every dependency on every platform.
 pub const NETWORK_CRATES: &[&str] = &[
-    "reqwest", "ureq", "hyper", "h2", "h3", "curl", "curl-sys", "isahc", "surf", "attohttpc", "minreq",
-    "tokio", "mio", "socket2", "rustls", "native-tls", "openssl", "openssl-sys", "schannel", "tungstenite",
-    "quinn", "hickory-resolver", "trust-dns-resolver", "async-std", "async-net", "ssh2", "suppaftp", "lettre",
+    "reqwest",
+    "ureq",
+    "hyper",
+    "h2",
+    "h3",
+    "curl",
+    "curl-sys",
+    "isahc",
+    "surf",
+    "attohttpc",
+    "minreq",
+    "tokio",
+    "mio",
+    "socket2",
+    "rustls",
+    "native-tls",
+    "openssl",
+    "openssl-sys",
+    "schannel",
+    "tungstenite",
+    "quinn",
+    "hickory-resolver",
+    "trust-dns-resolver",
+    "async-std",
+    "async-net",
+    "ssh2",
+    "suppaftp",
+    "lettre",
 ];
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
@@ -55,7 +80,8 @@ pub fn assert_no_network_libraries(exe: impl AsRef<Path>) {
 /// Fail if the lockfile at `lock` contains a network-client crate.
 pub fn assert_lockfile_clean(lock: impl AsRef<Path>) {
     let lock = lock.as_ref();
-    let text = std::fs::read_to_string(lock).unwrap_or_else(|e| panic!("couldn't read {}: {e}", lock.display()));
+    let text =
+        std::fs::read_to_string(lock).unwrap_or_else(|e| panic!("couldn't read {}: {e}", lock.display()));
     let names: Vec<&str> = text
         .lines()
         .filter_map(|l| l.strip_prefix("name = \""))

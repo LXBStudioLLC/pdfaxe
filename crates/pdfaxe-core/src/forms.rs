@@ -26,7 +26,10 @@ use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream, StringFo
 
 use crate::fonts::{embed_replacement, FontHints};
 use crate::metrics::{advance, widths_for_font, AdvanceState, GlyphWidths};
-use crate::overlay::{add_page_resource, draw_on_page, fmt, free_resource_name, hex_token, name_token, num, numbers, rect, resolve};
+use crate::overlay::{
+    add_page_resource, draw_on_page, fmt, free_resource_name, hex_token, name_token, num, numbers, rect,
+    resolve,
+};
 use crate::text::{codec_for_font, FontCodec};
 
 const FF_READ_ONLY: i64 = 1;
@@ -124,10 +127,11 @@ pub(crate) fn decode_text(bytes: &[u8]) -> String {
 }
 
 fn pdfdoc_char(b: u8) -> char {
-    const LOW: [char; 8] = ['\u{2D8}', '\u{2C7}', '\u{2C6}', '\u{2D9}', '\u{2DD}', '\u{2DB}', '\u{2DA}', '\u{2DC}'];
+    const LOW: [char; 8] =
+        ['\u{2D8}', '\u{2C7}', '\u{2C6}', '\u{2D9}', '\u{2DD}', '\u{2DB}', '\u{2DA}', '\u{2DC}'];
     const HIGH: [char; 31] = [
-        '•', '†', '‡', '…', '—', '–', 'ƒ', '⁄', '‹', '›', '−', '‰', '„', '“', '”', '‘', '’', '‚', '™', 'ﬁ', 'ﬂ', 'Ł', 'Œ',
-        'Š', 'Ÿ', 'Ž', 'ı', 'ł', 'œ', 'š', 'ž',
+        '•', '†', '‡', '…', '—', '–', 'ƒ', '⁄', '‹', '›', '−', '‰', '„', '“', '”', '‘', '’', '‚', '™', 'ﬁ',
+        'ﬂ', 'Ł', 'Œ', 'Š', 'Ÿ', 'Ž', 'ı', 'ł', 'œ', 'š', 'ž',
     ];
     match b {
         0x18..=0x1F => LOW[(b - 0x18) as usize],
@@ -161,7 +165,8 @@ fn text_of(doc: &Document, obj: &Object) -> Option<String> {
 
 fn text_object(text: &str) -> Object {
     let bytes = encode_text(text);
-    let format = if bytes.starts_with(&[0xFE, 0xFF]) { StringFormat::Hexadecimal } else { StringFormat::Literal };
+    let format =
+        if bytes.starts_with(&[0xFE, 0xFF]) { StringFormat::Hexadecimal } else { StringFormat::Literal };
     Object::String(bytes, format)
 }
 
@@ -325,7 +330,9 @@ fn on_states(doc: &Document, widget: &Dictionary) -> Vec<String> {
     let Some(ap) = widget.get(b"AP").ok().map(|o| resolve(doc, o)).and_then(|o| o.as_dict().ok()) else {
         return Vec::new();
     };
-    let Some(Object::Dictionary(states)) = ap.get(b"N").ok().map(|o| resolve(doc, o)) else { return Vec::new() };
+    let Some(Object::Dictionary(states)) = ap.get(b"N").ok().map(|o| resolve(doc, o)) else {
+        return Vec::new();
+    };
     states.iter().map(|(k, _)| String::from_utf8_lossy(k).into_owned()).filter(|k| k != OFF).collect()
 }
 
@@ -335,7 +342,9 @@ fn choice_options(doc: &Document, opt: Option<&Object>) -> Vec<(String, String)>
     items
         .iter()
         .filter_map(|item| match resolve(doc, item) {
-            Object::Array(pair) if pair.len() >= 2 => Some((text_of(doc, &pair[0])?, text_of(doc, &pair[1])?)),
+            Object::Array(pair) if pair.len() >= 2 => {
+                Some((text_of(doc, &pair[0])?, text_of(doc, &pair[1])?))
+            }
             other => text_of(doc, other).map(|t| (t.clone(), t)),
         })
         .collect()
@@ -366,8 +375,12 @@ fn button_choices(doc: &Document, node: &Node) -> Vec<(Option<String>, String)> 
         .enumerate()
         .map(|(i, id)| {
             let state = doc.get_dictionary(*id).ok().and_then(|w| on_states(doc, w).into_iter().next());
-            let label =
-                exports.get(i).cloned().flatten().or_else(|| state.clone()).unwrap_or_else(|| default_state(radio, i));
+            let label = exports
+                .get(i)
+                .cloned()
+                .flatten()
+                .or_else(|| state.clone())
+                .unwrap_or_else(|| default_state(radio, i));
             (state, label)
         })
         .collect()
@@ -376,7 +389,11 @@ fn button_choices(doc: &Document, node: &Node) -> Vec<(Option<String>, String)> 
 fn describe(doc: &Document, node: &Node, pages: &HashMap<ObjectId, u32>) -> Option<FormField> {
     let kind = node.kind()?;
     let ff = node.flags();
-    let choices = if matches!(kind, FieldKind::Checkbox | FieldKind::Radio) { button_choices(doc, node) } else { Vec::new() };
+    let choices = if matches!(kind, FieldKind::Checkbox | FieldKind::Radio) {
+        button_choices(doc, node)
+    } else {
+        Vec::new()
+    };
     let widgets = node
         .widgets
         .iter()
@@ -394,7 +411,9 @@ fn describe(doc: &Document, node: &Node, pages: &HashMap<ObjectId, u32>) -> Opti
         .collect();
 
     let (value, options) = match kind {
-        FieldKind::Text => (node.inh.v.as_ref().and_then(|v| text_of(doc, v)).unwrap_or_default(), Vec::new()),
+        FieldKind::Text => {
+            (node.inh.v.as_ref().and_then(|v| text_of(doc, v)).unwrap_or_default(), Vec::new())
+        }
         FieldKind::Checkbox | FieldKind::Radio => {
             let state = node.inh.v.as_ref().and_then(|v| text_of(doc, v)).unwrap_or_else(|| OFF.to_owned());
             let value = choices
@@ -425,7 +444,9 @@ fn describe(doc: &Document, node: &Node, pages: &HashMap<ObjectId, u32>) -> Opti
             (value, options.iter().map(|(_, d)| d.clone()).collect())
         }
         FieldKind::Button => (String::new(), Vec::new()),
-        FieldKind::Signature => (if node.inh.v.is_some() { "signed".to_owned() } else { String::new() }, Vec::new()),
+        FieldKind::Signature => {
+            (if node.inh.v.is_some() { "signed".to_owned() } else { String::new() }, Vec::new())
+        }
     };
 
     Some(FormField {
@@ -523,7 +544,11 @@ pub fn set_field(doc: &mut Document, name: &str, value: &str) -> Result<()> {
         }
     }
     if any_button && !somebody_takes_it {
-        bail!("\"{}\" is not a choice of the field \"{name}\" (it takes: {}, or Off)", value.trim(), known.join(", "));
+        bail!(
+            "\"{}\" is not a choice of the field \"{name}\" (it takes: {}, or Off)",
+            value.trim(),
+            known.join(", ")
+        );
     }
     for node in &nodes {
         let Some(kind) = node.kind() else { continue };
@@ -622,7 +647,8 @@ fn set_button(doc: &mut Document, node: &Node, kind: FieldKind, value: &str) -> 
         ButtonPick::Clear | ButtonPick::Unknown => None,
     };
     let radio = kind == FieldKind::Radio;
-    let state: Option<String> = chosen.map(|i| choices[i].0.clone().unwrap_or_else(|| default_state(radio, i)));
+    let state: Option<String> =
+        chosen.map(|i| choices[i].0.clone().unwrap_or_else(|| default_state(radio, i)));
 
     for (i, &widget) in node.widgets.iter().enumerate() {
         // Widgets that share the chosen state are one choice shown twice.
@@ -662,7 +688,11 @@ fn set_choice(doc: &mut Document, node: &Node, kind: FieldKind, value: &str) -> 
             None if free_text => picked.push((want.to_owned(), want.to_owned(), None)),
             None => {
                 let known: Vec<&str> = options.iter().map(|(_, shown)| shown.as_str()).collect();
-                bail!("\"{want}\" is not an option of the field \"{}\" (it offers: {})", node.name, known.join(", "));
+                bail!(
+                    "\"{want}\" is not an option of the field \"{}\" (it offers: {})",
+                    node.name,
+                    known.join(", ")
+                );
             }
         }
     }
@@ -675,7 +705,10 @@ fn set_choice(doc: &mut Document, node: &Node, kind: FieldKind, value: &str) -> 
         let shown = if kind == FieldKind::ListBox {
             Shown::List { options: options.iter().map(|(_, s)| s.as_str()).collect(), selected: &indices }
         } else {
-            Shown::Text(&shown_text, TextStyle { quad: node.inh.q.unwrap_or(0), multiline: false, comb: None })
+            Shown::Text(
+                &shown_text,
+                TextStyle { quad: node.inh.q.unwrap_or(0), multiline: false, comb: None },
+            )
         };
         write_appearance(doc, node, widget, &shown)?;
     }
@@ -711,7 +744,10 @@ struct TextStyle {
 enum Shown<'a> {
     Text(&'a str, TextStyle),
     /// A list box: every option, the selected ones highlighted.
-    List { options: Vec<&'a str>, selected: &'a [usize] },
+    List {
+        options: Vec<&'a str>,
+        selected: &'a [usize],
+    },
 }
 
 /// The default appearance string: which font, what size, what colour.
@@ -724,9 +760,11 @@ struct DefaultAppearance {
 }
 
 fn parse_da(da: &[u8]) -> DefaultAppearance {
-    let tokens: Vec<&[u8]> = da.split(|b| b.is_ascii_whitespace() || *b == 0).filter(|t| !t.is_empty()).collect();
+    let tokens: Vec<&[u8]> =
+        da.split(|b| b.is_ascii_whitespace() || *b == 0).filter(|t| !t.is_empty()).collect();
     let mut out = DefaultAppearance { font: b"Helv".to_vec(), size: 0.0, colour: "0 g".to_owned() };
-    let number = |t: &[u8]| std::str::from_utf8(t).ok().and_then(|s| s.parse::<f32>().ok()).filter(|v| v.is_finite());
+    let number =
+        |t: &[u8]| std::str::from_utf8(t).ok().and_then(|s| s.parse::<f32>().ok()).filter(|v| v.is_finite());
     for (i, token) in tokens.iter().enumerate() {
         let operands = |n: usize| -> Option<Vec<f32>> {
             if i < n {
@@ -763,12 +801,13 @@ fn unescape_name(raw: &[u8]) -> Vec<u8> {
     let mut i = 0;
     while i < raw.len() {
         let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
-        if raw[i] == b'#' && raw.len() >= i + 3 {
-            if let (Some(hi), Some(lo)) = (hex(raw[i + 1]), hex(raw[i + 2])) {
-                out.push(hi * 16 + lo);
-                i += 3;
-                continue;
-            }
+        if raw[i] == b'#'
+            && raw.len() >= i + 3
+            && let (Some(hi), Some(lo)) = (hex(raw[i + 1]), hex(raw[i + 2]))
+        {
+            out.push(hi * 16 + lo);
+            i += 3;
+            continue;
         }
         out.push(raw[i]);
         i += 1;
@@ -794,7 +833,9 @@ impl TextFont {
     fn encode(&self, text: &str) -> Vec<u8> {
         match &self.encoder {
             Encoder::Simple(codec) => codec.encode(text).unwrap_or_default(),
-            Encoder::Cid(map) => text.chars().flat_map(|c| map.get(&c).copied().unwrap_or(0).to_be_bytes()).collect(),
+            Encoder::Cid(map) => {
+                text.chars().flat_map(|c| map.get(&c).copied().unwrap_or(0).to_be_bytes()).collect()
+            }
         }
     }
 
@@ -816,12 +857,13 @@ fn font_dict_hints(doc: &Document, font: &Dictionary) -> (String, FontHints) {
         .map(|n| String::from_utf8_lossy(n).into_owned())
         .unwrap_or_else(|| "Helvetica".to_owned());
     let mut hints = FontHints::default();
-    if let Some(desc) = font.get(b"FontDescriptor").ok().map(|o| resolve(doc, o)).and_then(|o| o.as_dict().ok()) {
-        if let Some(flags) = desc.get(b"Flags").ok().and_then(|f| resolve(doc, f).as_i64().ok()) {
-            hints.fixed = flags & 1 != 0;
-            hints.serif = flags & 2 != 0;
-            hints.italic = flags & 64 != 0;
-        }
+    if let Some(desc) =
+        font.get(b"FontDescriptor").ok().map(|o| resolve(doc, o)).and_then(|o| o.as_dict().ok())
+        && let Some(flags) = desc.get(b"Flags").ok().and_then(|f| resolve(doc, f).as_i64().ok())
+    {
+        hints.fixed = flags & 1 != 0;
+        hints.serif = flags & 2 != 0;
+        hints.italic = flags & 64 != 0;
     }
     let lower = base.to_ascii_lowercase();
     hints.bold |= lower.contains("bold");
@@ -869,7 +911,12 @@ fn text_font(
                 let codec = codec_for_font(doc, &dict);
                 if codec.encode(&all).is_some() {
                     let widths = widths_for_font(doc, &dict);
-                    return Ok(TextFont { resource: da_font.to_vec(), object, encoder: Encoder::Simple(codec), widths });
+                    return Ok(TextFont {
+                        resource: da_font.to_vec(),
+                        object,
+                        encoder: Encoder::Simple(codec),
+                        widths,
+                    });
                 }
             }
         }
@@ -896,8 +943,9 @@ fn text_font(
         }
     }
 
-    let embedded = embed_replacement(doc, &identity.0, identity.1, &chars)
-        .map_err(|e| anyhow!("the field's font cannot show that text, and no installed font could stand in ({e})"))?;
+    let embedded = embed_replacement(doc, &identity.0, identity.1, &chars).map_err(|e| {
+        anyhow!("the field's font cannot show that text, and no installed font could stand in ({e})")
+    })?;
     let widths = doc.get_dictionary(embedded.font_id).ok().cloned().and_then(|d| widths_for_font(doc, &d));
     Ok(TextFont {
         resource: format!("PAXF{}", embedded.font_id.0).into_bytes(),
@@ -918,10 +966,14 @@ struct Look {
 }
 
 fn look(doc: &Document, widget: &Dictionary) -> Result<Look> {
-    let rect = rect(doc, widget, b"Rect").ok_or_else(|| anyhow!("a form field has no rectangle to draw in"))?;
+    let rect =
+        rect(doc, widget, b"Rect").ok_or_else(|| anyhow!("a form field has no rectangle to draw in"))?;
     let mk = widget.get(b"MK").ok().map(|o| resolve(doc, o)).and_then(|o| o.as_dict().ok());
     let colour = |key: &[u8]| {
-        mk.and_then(|m| m.get(key).ok()).map(|o| numbers(doc, o)).filter(|c| matches!(c.len(), 1 | 3 | 4)).unwrap_or_default()
+        mk.and_then(|m| m.get(key).ok())
+            .map(|o| numbers(doc, o))
+            .filter(|c| matches!(c.len(), 1 | 3 | 4))
+            .unwrap_or_default()
     };
     let rotation = mk
         .and_then(|m| m.get(b"R").ok())
@@ -963,18 +1015,18 @@ fn frame_ops(look: &Look, w: f32, h: f32) -> String {
     if let Some(fill) = colour_op(&look.background, false) {
         out.push_str(&format!("q\n{fill}\n0 0 {} {} re\nf\nQ\n", fmt(w), fmt(h)));
     }
-    if look.border > 0.0 {
-        if let Some(stroke) = colour_op(&look.border_colour, true) {
-            let half = look.border / 2.0;
-            out.push_str(&format!(
-                "q\n{stroke}\n{} w\n{} {} {} {} re\nS\nQ\n",
-                fmt(look.border),
-                fmt(half),
-                fmt(half),
-                fmt(w - look.border),
-                fmt(h - look.border)
-            ));
-        }
+    if look.border > 0.0
+        && let Some(stroke) = colour_op(&look.border_colour, true)
+    {
+        let half = look.border / 2.0;
+        out.push_str(&format!(
+            "q\n{stroke}\n{} w\n{} {} {} {} re\nS\nQ\n",
+            fmt(look.border),
+            fmt(half),
+            fmt(half),
+            fmt(w - look.border),
+            fmt(h - look.border)
+        ));
     }
     out
 }
@@ -1053,7 +1105,8 @@ fn text_block(font: &TextFont, da: &DefaultAppearance, area: &Area, text: &str, 
     } else {
         if size <= 0.0 {
             let by_height = inner_h / 1.25;
-            let by_width = if style.comb.is_some() { f32::MAX } else { inner_w / font.width(text, 1.0).max(0.001) };
+            let by_width =
+                if style.comb.is_some() { f32::MAX } else { inner_w / font.width(text, 1.0).max(0.001) };
             size = by_height.min(by_width).clamp(4.0, 36.0);
         }
         lines = vec![text.to_owned()];
@@ -1105,7 +1158,13 @@ fn text_block(font: &TextFont, da: &DefaultAppearance, area: &Area, text: &str, 
 
 /// The marked-content block of a list box: its options, selected rows
 /// highlighted, scrolled so the first selected row is visible.
-fn list_block(font: &TextFont, da: &DefaultAppearance, area: &Area, options: &[&str], selected: &[usize]) -> String {
+fn list_block(
+    font: &TextFont,
+    da: &DefaultAppearance,
+    area: &Area,
+    options: &[&str],
+    selected: &[usize],
+) -> String {
     let size = if da.size > 0.0 { da.size } else { 12.0 };
     let leading = size * 1.2;
     let pad = area.border.max(1.0) + 1.0;
@@ -1208,7 +1267,8 @@ fn write_appearance(doc: &mut Document, node: &Node, widget_id: ObjectId, shown:
         Shown::List { options, .. } => options.concat(),
     };
     let needs_font = sample.chars().any(|c| !c.is_control());
-    let font = if needs_font { Some(text_font(doc, &acro, current.as_ref(), &da.font, &sample)?) } else { None };
+    let font =
+        if needs_font { Some(text_font(doc, &acro, current.as_ref(), &da.font, &sample)?) } else { None };
 
     // Keep the existing frame (and its coordinate system) when there is one
     // to keep; otherwise draw background and border from the widget's own
@@ -1222,7 +1282,13 @@ fn write_appearance(doc: &mut Document, node: &Node, widget_id: ObjectId, shown:
     let turned = look.rotation == 90 || look.rotation == 270;
     let (area, mut content, after, bbox, matrix) = match kept {
         Some((bbox, before, after)) => {
-            let area = Area { x0: bbox[0], y0: bbox[1], w: bbox[2] - bbox[0], h: bbox[3] - bbox[1], border: look.border };
+            let area = Area {
+                x0: bbox[0],
+                y0: bbox[1],
+                w: bbox[2] - bbox[0],
+                h: bbox[3] - bbox[1],
+                border: look.border,
+            };
             let matrix = current.as_ref().and_then(|s| s.dict.get(b"Matrix").ok().cloned());
             (area, before, after, bbox, matrix)
         }
@@ -1251,8 +1317,11 @@ fn write_appearance(doc: &mut Document, node: &Node, widget_id: ObjectId, shown:
         .and_then(|o| resolve(doc, o).as_dict().ok().cloned())
         .unwrap_or_default();
     if let Some(font) = &font {
-        let mut fonts =
-            resources.get(b"Font").ok().and_then(|o| resolve(doc, o).as_dict().ok().cloned()).unwrap_or_default();
+        let mut fonts = resources
+            .get(b"Font")
+            .ok()
+            .and_then(|o| resolve(doc, o).as_dict().ok().cloned())
+            .unwrap_or_default();
         fonts.set(font.resource.clone(), font.object.clone());
         resources.set("Font", Object::Dictionary(fonts));
     }
@@ -1268,7 +1337,8 @@ fn write_appearance(doc: &mut Document, node: &Node, widget_id: ObjectId, shown:
     }
     let stream_id = doc.add_object(Stream::new(dict, content));
 
-    let mut ap = widget.get(b"AP").ok().and_then(|o| resolve(doc, o).as_dict().ok().cloned()).unwrap_or_default();
+    let mut ap =
+        widget.get(b"AP").ok().and_then(|o| resolve(doc, o).as_dict().ok().cloned()).unwrap_or_default();
     ap.set("N", Object::Reference(stream_id));
     field_dict_mut(doc, widget_id)?.set("AP", Object::Dictionary(ap));
     Ok(())
@@ -1298,9 +1368,12 @@ fn draw_default_button(doc: &mut Document, widget_id: ObjectId, state: &str, rad
         format!(
             "q\n0 G\n{} w\n1 J\n1 j\n{} {} m\n{} {} l\n{} {} l\nS\nQ\n",
             fmt((s * 0.09).max(0.8)),
-            fmt(cx - s * 0.30), fmt(cy - s * 0.02),
-            fmt(cx - s * 0.10), fmt(cy - s * 0.22),
-            fmt(cx + s * 0.32), fmt(cy + s * 0.24),
+            fmt(cx - s * 0.30),
+            fmt(cy - s * 0.02),
+            fmt(cx - s * 0.10),
+            fmt(cy - s * 0.22),
+            fmt(cx + s * 0.32),
+            fmt(cy + s * 0.24),
         )
     };
     let bbox = Object::Array([0.0, 0.0, w, h].iter().map(|v| Object::Real(f64::from(*v))).collect());
@@ -1315,7 +1388,8 @@ fn draw_default_button(doc: &mut Document, widget_id: ObjectId, state: &str, rad
     let mut states = Dictionary::new();
     states.set(state.as_bytes().to_vec(), Object::Reference(on_id));
     states.set(OFF, Object::Reference(off_id));
-    let mut ap = widget.get(b"AP").ok().and_then(|o| resolve(doc, o).as_dict().ok().cloned()).unwrap_or_default();
+    let mut ap =
+        widget.get(b"AP").ok().and_then(|o| resolve(doc, o).as_dict().ok().cloned()).unwrap_or_default();
     ap.set("N", Object::Dictionary(states));
     field_dict_mut(doc, widget_id)?.set("AP", Object::Dictionary(ap));
     Ok(())
@@ -1341,7 +1415,8 @@ pub fn flatten_form(doc: &mut Document) -> Result<usize> {
                 kept.push(Object::Reference(annot_id));
                 continue;
             };
-            let is_widget = annot.get(b"Subtype").ok().and_then(|o| o.as_name().ok()) == Some(b"Widget".as_slice());
+            let is_widget =
+                annot.get(b"Subtype").ok().and_then(|o| o.as_name().ok()) == Some(b"Widget".as_slice());
             if !is_widget {
                 kept.push(Object::Reference(annot_id));
                 continue;
@@ -1360,7 +1435,10 @@ pub fn flatten_form(doc: &mut Document) -> Result<usize> {
         if !drawing.is_empty() {
             draw_on_page(doc, page_id, drawing.as_bytes())?;
         }
-        let page = doc.get_object_mut(page_id).and_then(|o| o.as_dict_mut()).map_err(|e| anyhow!("page unavailable: {e}"))?;
+        let page = doc
+            .get_object_mut(page_id)
+            .and_then(|o| o.as_dict_mut())
+            .map_err(|e| anyhow!("page unavailable: {e}"))?;
         if kept.is_empty() {
             page.remove(b"Annots");
         } else {
@@ -1436,7 +1514,10 @@ mod tests {
         let [x0, y0, x1, y1] = widget.rect;
         // Stay inside the border.
         let (left, right) = (((x0 + 3.0) * scale) as u32, ((x1 - 3.0) * scale) as u32);
-        let (top, bottom) = (((page.point_height - y1 + 3.0) * scale) as u32, ((page.point_height - y0 - 3.0) * scale) as u32);
+        let (top, bottom) = (
+            ((page.point_height - y1 + 3.0) * scale) as u32,
+            ((page.point_height - y0 - 3.0) * scale) as u32,
+        );
         let mut count = 0;
         for y in top..bottom.min(page.height) {
             for x in left..right.min(page.width) {
@@ -1460,7 +1541,10 @@ mod tests {
     #[test]
     fn the_default_appearance_is_read_in_either_order() {
         let da = parse_da(b"0 0 0 rg\n/Helvetica 18 Tf");
-        assert_eq!((da.font.as_slice(), da.size, da.colour.as_str()), (b"Helvetica".as_slice(), 18.0, "0 0 0 rg"));
+        assert_eq!(
+            (da.font.as_slice(), da.size, da.colour.as_str()),
+            (b"Helvetica".as_slice(), 18.0, "0 0 0 rg")
+        );
         let da = parse_da(b"/He#6Cv 0 Tf 0.5 g");
         assert_eq!((da.font.as_slice(), da.size, da.colour.as_str()), (b"Helv".as_slice(), 0.0, "0.5 g"));
         let da = parse_da(b"");
@@ -1487,7 +1571,10 @@ mod tests {
         let color = &fields[2];
         assert_eq!(color.kind, FieldKind::Dropdown);
         assert!(color.options.iter().any(|o| o == "Red") && color.options.iter().any(|o| o == "Green"));
-        assert!(form_fields(&load(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sample-a.pdf")).unwrap()).is_empty());
+        assert!(form_fields(
+            &load(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sample-a.pdf")).unwrap()
+        )
+        .is_empty());
     }
 
     #[test]
@@ -1500,7 +1587,11 @@ mod tests {
         set_field(&mut doc, "applicant.name", "Ada Lovelace").unwrap();
         let (reloaded, after) = saved(&mut doc);
         assert_eq!(field(&reloaded, "applicant.name").value, "Ada Lovelace");
-        assert!(ink(&after, &widget) > empty + 200, "the name is drawn in the field: {} vs {empty}", ink(&after, &widget));
+        assert!(
+            ink(&after, &widget) > empty + 200,
+            "the name is drawn in the field: {} vs {empty}",
+            ink(&after, &widget)
+        );
 
         // Emptying it again takes the ink away.
         set_field(&mut doc, "applicant.name", "").unwrap();
@@ -1513,7 +1604,9 @@ mod tests {
     fn text_outside_the_fields_font_gets_an_embedded_stand_in() {
         let text = "Zoë Ωmega → 東京";
         let chars: BTreeSet<char> = text.chars().collect();
-        if embed_replacement(&mut Document::with_version("1.7"), "Helvetica", FontHints::default(), &chars).is_err() {
+        if embed_replacement(&mut Document::with_version("1.7"), "Helvetica", FontHints::default(), &chars)
+            .is_err()
+        {
             eprintln!("skipping: no system font covers {text:?}");
             return;
         }
@@ -1602,7 +1695,8 @@ mod tests {
             widget.set("Rect", vec![40.into(), 600.into(), 240.into(), 724.into()]);
             widget.remove(b"AP");
         }
-        let text = "The quick brown fox jumps over the lazy dog and keeps going for a while.\nSecond paragraph.";
+        let text =
+            "The quick brown fox jumps over the lazy dog and keeps going for a while.\nSecond paragraph.";
         set_field(&mut doc, "applicant.name", text).unwrap();
         let widget = doc.get_dictionary(widget_id).unwrap().clone();
         let stream = normal_appearance(&doc, &widget).expect("an appearance was generated");
@@ -1710,7 +1804,9 @@ mod tests {
                 fields.extend(ids.iter().map(|id| Object::Reference(*id)));
             }
         });
-        if let Ok(Object::Array(annots)) = doc.get_object_mut(page_id).unwrap().as_dict_mut().unwrap().get_mut(b"Annots") {
+        if let Ok(Object::Array(annots)) =
+            doc.get_object_mut(page_id).unwrap().as_dict_mut().unwrap().get_mut(b"Annots")
+        {
             annots.extend(ids.iter().map(|id| Object::Reference(*id)));
         }
 
@@ -1719,7 +1815,10 @@ mod tests {
         assert_eq!((heading.widgets.len(), heading.value.as_str()), (2, OFF));
 
         let state = |doc: &Document, i: usize| {
-            String::from_utf8_lossy(doc.get_dictionary(ids[i]).unwrap().get(b"AS").unwrap().as_name().unwrap()).into_owned()
+            String::from_utf8_lossy(
+                doc.get_dictionary(ids[i]).unwrap().get(b"AS").unwrap().as_name().unwrap(),
+            )
+            .into_owned()
         };
         set_field(&mut doc, "heading", "South").unwrap();
         assert_eq!(field(&doc, "heading").value, "South");
@@ -1788,7 +1887,8 @@ mod tests {
         use crate::redact::{redact_pages, RedactOpts, RedactRect};
         let mut doc = with_invisible_field();
         let opts = RedactOpts { dpi: 100.0, strip_metadata: false, prune_bookmarks: false };
-        redact_pages(&mut doc, &[(1, vec![RedactRect { x: 10.0, y: 10.0, w: 20.0, h: 20.0 }])], &opts).unwrap();
+        redact_pages(&mut doc, &[(1, vec![RedactRect { x: 10.0, y: 10.0, w: 20.0, h: 20.0 }])], &opts)
+            .unwrap();
         assert!(form_fields(&doc).is_empty());
         let (_, bytes) = saved(&mut doc);
         assert!(!bytes.windows(12).any(|w| w == b"kept quietly"), "the value is out of the file");

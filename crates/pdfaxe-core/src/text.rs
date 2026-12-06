@@ -92,10 +92,38 @@ impl FontCodec {
 /// WinAnsiEncoding (cp1252). Identity to Latin-1 except 0x80..=0x9F.
 fn winansi_char(b: u8) -> Option<char> {
     const HIGH: [Option<char>; 32] = [
-        Some('€'), None, Some('‚'), Some('ƒ'), Some('„'), Some('…'), Some('†'), Some('‡'),
-        Some('ˆ'), Some('‰'), Some('Š'), Some('‹'), Some('Œ'), None, Some('Ž'), None,
-        None, Some('‘'), Some('’'), Some('“'), Some('”'), Some('•'), Some('–'), Some('—'),
-        Some('˜'), Some('™'), Some('š'), Some('›'), Some('œ'), None, Some('ž'), Some('Ÿ'),
+        Some('€'),
+        None,
+        Some('‚'),
+        Some('ƒ'),
+        Some('„'),
+        Some('…'),
+        Some('†'),
+        Some('‡'),
+        Some('ˆ'),
+        Some('‰'),
+        Some('Š'),
+        Some('‹'),
+        Some('Œ'),
+        None,
+        Some('Ž'),
+        None,
+        None,
+        Some('‘'),
+        Some('’'),
+        Some('“'),
+        Some('”'),
+        Some('•'),
+        Some('–'),
+        Some('—'),
+        Some('˜'),
+        Some('™'),
+        Some('š'),
+        Some('›'),
+        Some('œ'),
+        None,
+        Some('ž'),
+        Some('Ÿ'),
     ];
     match b {
         0x80..=0x9F => HIGH[(b - 0x80) as usize],
@@ -126,68 +154,198 @@ fn winansi_table() -> EncTable {
 /// the names used by the standard PDF encodings. Everything else falls back to
 /// the uniXXXX / uXXXXXX conventions or single-letter names.
 const AGL_PAIRS: &[(&str, char)] = &[
-    ("space", ' '), ("exclam", '!'), ("quotedbl", '"'), ("numbersign", '#'),
-    ("dollar", '$'), ("percent", '%'), ("ampersand", '&'), ("quotesingle", '\''),
-    ("parenleft", '('), ("parenright", ')'), ("asterisk", '*'), ("plus", '+'),
-    ("comma", ','), ("hyphen", '-'), ("period", '.'), ("slash", '/'),
-    ("zero", '0'), ("one", '1'), ("two", '2'), ("three", '3'), ("four", '4'),
-    ("five", '5'), ("six", '6'), ("seven", '7'), ("eight", '8'), ("nine", '9'),
-    ("colon", ':'), ("semicolon", ';'), ("less", '<'), ("equal", '='),
-    ("greater", '>'), ("question", '?'), ("at", '@'),
-    ("bracketleft", '['), ("backslash", '\\'), ("bracketright", ']'),
-    ("asciicircum", '^'), ("underscore", '_'), ("grave", '`'),
-    ("braceleft", '{'), ("bar", '|'), ("braceright", '}'), ("asciitilde", '~'),
-    ("quoteleft", '\u{2018}'), ("quoteright", '\u{2019}'),
-    ("quotedblleft", '\u{201C}'), ("quotedblright", '\u{201D}'),
-    ("quotesinglbase", '\u{201A}'), ("quotedblbase", '\u{201E}'),
-    ("guillemotleft", '\u{AB}'), ("guillemotright", '\u{BB}'),
-    ("guilsinglleft", '\u{2039}'), ("guilsinglright", '\u{203A}'),
-    ("endash", '\u{2013}'), ("emdash", '\u{2014}'), ("bullet", '\u{2022}'),
-    ("ellipsis", '\u{2026}'), ("dagger", '\u{2020}'), ("daggerdbl", '\u{2021}'),
-    ("perthousand", '\u{2030}'), ("periodcentered", '\u{B7}'),
-    ("exclamdown", '\u{A1}'), ("questiondown", '\u{BF}'),
-    ("fraction", '\u{2044}'), ("minus", '\u{2212}'),
-    ("fi", '\u{FB01}'), ("fl", '\u{FB02}'),
-    ("cent", '¢'), ("sterling", '£'), ("yen", '¥'), ("florin", 'ƒ'),
-    ("currency", '¤'), ("Euro", '€'), ("euro", '€'),
-    ("section", '§'), ("paragraph", '¶'), ("copyright", '©'), ("registered", '®'),
-    ("trademark", '™'), ("degree", '°'), ("plusminus", '±'), ("logicalnot", '¬'),
-    ("mu", 'µ'), ("brokenbar", '¦'),
-    ("ordfeminine", 'ª'), ("ordmasculine", 'º'),
-    ("onequarter", '¼'), ("onehalf", '½'), ("threequarters", '¾'),
-    ("onesuperior", '¹'), ("twosuperior", '²'), ("threesuperior", '³'),
-    ("multiply", '×'), ("divide", '÷'),
-    ("acute", '´'), ("dieresis", '¨'), ("circumflex", 'ˆ'), ("tilde", '˜'),
-    ("macron", '¯'), ("breve", '˘'), ("dotaccent", '˙'), ("ring", '˚'),
-    ("cedilla", '¸'), ("hungarumlaut", '˝'), ("ogonek", '˛'), ("caron", 'ˇ'),
-    ("AE", 'Æ'), ("Eth", 'Ð'), ("Thorn", 'Þ'), ("OE", 'Œ'),
-    ("Oslash", 'Ø'), ("Lslash", 'Ł'),
-    ("Agrave", 'À'), ("Aacute", 'Á'), ("Acircumflex", 'Â'), ("Atilde", 'Ã'),
-    ("Adieresis", 'Ä'), ("Aring", 'Å'), ("Ccedilla", 'Ç'),
-    ("Egrave", 'È'), ("Eacute", 'É'), ("Ecircumflex", 'Ê'), ("Edieresis", 'Ë'),
-    ("Igrave", 'Ì'), ("Iacute", 'Í'), ("Icircumflex", 'Î'), ("Idieresis", 'Ï'),
+    ("space", ' '),
+    ("exclam", '!'),
+    ("quotedbl", '"'),
+    ("numbersign", '#'),
+    ("dollar", '$'),
+    ("percent", '%'),
+    ("ampersand", '&'),
+    ("quotesingle", '\''),
+    ("parenleft", '('),
+    ("parenright", ')'),
+    ("asterisk", '*'),
+    ("plus", '+'),
+    ("comma", ','),
+    ("hyphen", '-'),
+    ("period", '.'),
+    ("slash", '/'),
+    ("zero", '0'),
+    ("one", '1'),
+    ("two", '2'),
+    ("three", '3'),
+    ("four", '4'),
+    ("five", '5'),
+    ("six", '6'),
+    ("seven", '7'),
+    ("eight", '8'),
+    ("nine", '9'),
+    ("colon", ':'),
+    ("semicolon", ';'),
+    ("less", '<'),
+    ("equal", '='),
+    ("greater", '>'),
+    ("question", '?'),
+    ("at", '@'),
+    ("bracketleft", '['),
+    ("backslash", '\\'),
+    ("bracketright", ']'),
+    ("asciicircum", '^'),
+    ("underscore", '_'),
+    ("grave", '`'),
+    ("braceleft", '{'),
+    ("bar", '|'),
+    ("braceright", '}'),
+    ("asciitilde", '~'),
+    ("quoteleft", '\u{2018}'),
+    ("quoteright", '\u{2019}'),
+    ("quotedblleft", '\u{201C}'),
+    ("quotedblright", '\u{201D}'),
+    ("quotesinglbase", '\u{201A}'),
+    ("quotedblbase", '\u{201E}'),
+    ("guillemotleft", '\u{AB}'),
+    ("guillemotright", '\u{BB}'),
+    ("guilsinglleft", '\u{2039}'),
+    ("guilsinglright", '\u{203A}'),
+    ("endash", '\u{2013}'),
+    ("emdash", '\u{2014}'),
+    ("bullet", '\u{2022}'),
+    ("ellipsis", '\u{2026}'),
+    ("dagger", '\u{2020}'),
+    ("daggerdbl", '\u{2021}'),
+    ("perthousand", '\u{2030}'),
+    ("periodcentered", '\u{B7}'),
+    ("exclamdown", '\u{A1}'),
+    ("questiondown", '\u{BF}'),
+    ("fraction", '\u{2044}'),
+    ("minus", '\u{2212}'),
+    ("fi", '\u{FB01}'),
+    ("fl", '\u{FB02}'),
+    ("cent", '¢'),
+    ("sterling", '£'),
+    ("yen", '¥'),
+    ("florin", 'ƒ'),
+    ("currency", '¤'),
+    ("Euro", '€'),
+    ("euro", '€'),
+    ("section", '§'),
+    ("paragraph", '¶'),
+    ("copyright", '©'),
+    ("registered", '®'),
+    ("trademark", '™'),
+    ("degree", '°'),
+    ("plusminus", '±'),
+    ("logicalnot", '¬'),
+    ("mu", 'µ'),
+    ("brokenbar", '¦'),
+    ("ordfeminine", 'ª'),
+    ("ordmasculine", 'º'),
+    ("onequarter", '¼'),
+    ("onehalf", '½'),
+    ("threequarters", '¾'),
+    ("onesuperior", '¹'),
+    ("twosuperior", '²'),
+    ("threesuperior", '³'),
+    ("multiply", '×'),
+    ("divide", '÷'),
+    ("acute", '´'),
+    ("dieresis", '¨'),
+    ("circumflex", 'ˆ'),
+    ("tilde", '˜'),
+    ("macron", '¯'),
+    ("breve", '˘'),
+    ("dotaccent", '˙'),
+    ("ring", '˚'),
+    ("cedilla", '¸'),
+    ("hungarumlaut", '˝'),
+    ("ogonek", '˛'),
+    ("caron", 'ˇ'),
+    ("AE", 'Æ'),
+    ("Eth", 'Ð'),
+    ("Thorn", 'Þ'),
+    ("OE", 'Œ'),
+    ("Oslash", 'Ø'),
+    ("Lslash", 'Ł'),
+    ("Agrave", 'À'),
+    ("Aacute", 'Á'),
+    ("Acircumflex", 'Â'),
+    ("Atilde", 'Ã'),
+    ("Adieresis", 'Ä'),
+    ("Aring", 'Å'),
+    ("Ccedilla", 'Ç'),
+    ("Egrave", 'È'),
+    ("Eacute", 'É'),
+    ("Ecircumflex", 'Ê'),
+    ("Edieresis", 'Ë'),
+    ("Igrave", 'Ì'),
+    ("Iacute", 'Í'),
+    ("Icircumflex", 'Î'),
+    ("Idieresis", 'Ï'),
     ("Ntilde", 'Ñ'),
-    ("Ograve", 'Ò'), ("Oacute", 'Ó'), ("Ocircumflex", 'Ô'), ("Otilde", 'Õ'),
+    ("Ograve", 'Ò'),
+    ("Oacute", 'Ó'),
+    ("Ocircumflex", 'Ô'),
+    ("Otilde", 'Õ'),
     ("Odieresis", 'Ö'),
-    ("Ugrave", 'Ù'), ("Uacute", 'Ú'), ("Ucircumflex", 'Û'), ("Udieresis", 'Ü'),
-    ("Yacute", 'Ý'), ("Ydieresis", 'Ÿ'),
-    ("Scaron", 'Š'), ("Zcaron", 'Ž'),
-    ("ae", 'æ'), ("eth", 'ð'), ("thorn", 'þ'), ("oe", 'œ'),
-    ("oslash", 'ø'), ("lslash", 'ł'), ("dotlessi", 'ı'), ("germandbls", 'ß'),
-    ("agrave", 'à'), ("aacute", 'á'), ("acircumflex", 'â'), ("atilde", 'ã'),
-    ("adieresis", 'ä'), ("aring", 'å'), ("ccedilla", 'ç'),
-    ("egrave", 'è'), ("eacute", 'é'), ("ecircumflex", 'ê'), ("edieresis", 'ë'),
-    ("igrave", 'ì'), ("iacute", 'í'), ("icircumflex", 'î'), ("idieresis", 'ï'),
+    ("Ugrave", 'Ù'),
+    ("Uacute", 'Ú'),
+    ("Ucircumflex", 'Û'),
+    ("Udieresis", 'Ü'),
+    ("Yacute", 'Ý'),
+    ("Ydieresis", 'Ÿ'),
+    ("Scaron", 'Š'),
+    ("Zcaron", 'Ž'),
+    ("ae", 'æ'),
+    ("eth", 'ð'),
+    ("thorn", 'þ'),
+    ("oe", 'œ'),
+    ("oslash", 'ø'),
+    ("lslash", 'ł'),
+    ("dotlessi", 'ı'),
+    ("germandbls", 'ß'),
+    ("agrave", 'à'),
+    ("aacute", 'á'),
+    ("acircumflex", 'â'),
+    ("atilde", 'ã'),
+    ("adieresis", 'ä'),
+    ("aring", 'å'),
+    ("ccedilla", 'ç'),
+    ("egrave", 'è'),
+    ("eacute", 'é'),
+    ("ecircumflex", 'ê'),
+    ("edieresis", 'ë'),
+    ("igrave", 'ì'),
+    ("iacute", 'í'),
+    ("icircumflex", 'î'),
+    ("idieresis", 'ï'),
     ("ntilde", 'ñ'),
-    ("ograve", 'ò'), ("oacute", 'ó'), ("ocircumflex", 'ô'), ("otilde", 'õ'),
+    ("ograve", 'ò'),
+    ("oacute", 'ó'),
+    ("ocircumflex", 'ô'),
+    ("otilde", 'õ'),
     ("odieresis", 'ö'),
-    ("ugrave", 'ù'), ("uacute", 'ú'), ("ucircumflex", 'û'), ("udieresis", 'ü'),
-    ("yacute", 'ý'), ("ydieresis", 'ÿ'),
-    ("scaron", 'š'), ("zcaron", 'ž'),
-    ("notequal", '≠'), ("infinity", '∞'), ("lessequal", '≤'), ("greaterequal", '≥'),
-    ("partialdiff", '∂'), ("summation", '∑'), ("product", '∏'), ("pi", 'π'),
-    ("integral", '∫'), ("Omega", 'Ω'), ("radical", '√'), ("approxequal", '≈'),
-    ("Delta", '∆'), ("lozenge", '◊'),
+    ("ugrave", 'ù'),
+    ("uacute", 'ú'),
+    ("ucircumflex", 'û'),
+    ("udieresis", 'ü'),
+    ("yacute", 'ý'),
+    ("ydieresis", 'ÿ'),
+    ("scaron", 'š'),
+    ("zcaron", 'ž'),
+    ("notequal", '≠'),
+    ("infinity", '∞'),
+    ("lessequal", '≤'),
+    ("greaterequal", '≥'),
+    ("partialdiff", '∂'),
+    ("summation", '∑'),
+    ("product", '∏'),
+    ("pi", 'π'),
+    ("integral", '∫'),
+    ("Omega", 'Ω'),
+    ("radical", '√'),
+    ("approxequal", '≈'),
+    ("Delta", '∆'),
+    ("lozenge", '◊'),
 ];
 
 fn glyph_to_char(name: &str) -> Option<char> {
@@ -196,86 +354,217 @@ fn glyph_to_char(name: &str) -> Option<char> {
     if let Some(&c) = map.get(name) {
         return Some(c);
     }
-    if let Some(hex) = name.strip_prefix("uni") {
-        if hex.len() == 4 {
-            if let Ok(n) = u32::from_str_radix(hex, 16) {
-                return char::from_u32(n);
-            }
-        }
+    if let Some(hex) = name.strip_prefix("uni")
+        && hex.len() == 4
+        && let Ok(n) = u32::from_str_radix(hex, 16)
+    {
+        return char::from_u32(n);
     }
-    if let Some(hex) = name.strip_prefix('u') {
-        if (4..=6).contains(&hex.len()) {
-            if let Ok(n) = u32::from_str_radix(hex, 16) {
-                return char::from_u32(n);
-            }
-        }
+    if let Some(hex) = name.strip_prefix('u')
+        && (4..=6).contains(&hex.len())
+        && let Ok(n) = u32::from_str_radix(hex, 16)
+    {
+        return char::from_u32(n);
     }
     // AGL maps single-letter names to themselves ("A" -> 'A').
     let mut chars = name.chars();
-    if let (Some(c), None) = (chars.next(), chars.next()) {
-        if c.is_ascii_alphabetic() {
-            return Some(c);
-        }
+    if let (Some(c), None) = (chars.next(), chars.next())
+        && c.is_ascii_alphabetic()
+    {
+        return Some(c);
     }
     None
 }
 
 /// MacRomanEncoding, high range (PDF spec Annex D). 0xF0 (Apple logo) omitted.
 const MACROMAN_HIGH: &[(u8, &str)] = &[
-    (0x80, "Adieresis"), (0x81, "Aring"), (0x82, "Ccedilla"), (0x83, "Eacute"),
-    (0x84, "Ntilde"), (0x85, "Odieresis"), (0x86, "Udieresis"), (0x87, "aacute"),
-    (0x88, "agrave"), (0x89, "acircumflex"), (0x8A, "adieresis"), (0x8B, "atilde"),
-    (0x8C, "aring"), (0x8D, "ccedilla"), (0x8E, "eacute"), (0x8F, "egrave"),
-    (0x90, "ecircumflex"), (0x91, "edieresis"), (0x92, "iacute"), (0x93, "igrave"),
-    (0x94, "icircumflex"), (0x95, "idieresis"), (0x96, "ntilde"), (0x97, "oacute"),
-    (0x98, "ograve"), (0x99, "ocircumflex"), (0x9A, "odieresis"), (0x9B, "otilde"),
-    (0x9C, "uacute"), (0x9D, "ugrave"), (0x9E, "ucircumflex"), (0x9F, "udieresis"),
-    (0xA0, "dagger"), (0xA1, "degree"), (0xA2, "cent"), (0xA3, "sterling"),
-    (0xA4, "section"), (0xA5, "bullet"), (0xA6, "paragraph"), (0xA7, "germandbls"),
-    (0xA8, "registered"), (0xA9, "copyright"), (0xAA, "trademark"), (0xAB, "acute"),
-    (0xAC, "dieresis"), (0xAD, "notequal"), (0xAE, "AE"), (0xAF, "Oslash"),
-    (0xB0, "infinity"), (0xB1, "plusminus"), (0xB2, "lessequal"), (0xB3, "greaterequal"),
-    (0xB4, "yen"), (0xB5, "mu"), (0xB6, "partialdiff"), (0xB7, "summation"),
-    (0xB8, "product"), (0xB9, "pi"), (0xBA, "integral"), (0xBB, "ordfeminine"),
-    (0xBC, "ordmasculine"), (0xBD, "Omega"), (0xBE, "ae"), (0xBF, "oslash"),
-    (0xC0, "questiondown"), (0xC1, "exclamdown"), (0xC2, "logicalnot"), (0xC3, "radical"),
-    (0xC4, "florin"), (0xC5, "approxequal"), (0xC6, "Delta"), (0xC7, "guillemotleft"),
-    (0xC8, "guillemotright"), (0xC9, "ellipsis"), (0xCA, "space"), (0xCB, "Agrave"),
-    (0xCC, "Atilde"), (0xCD, "Otilde"), (0xCE, "OE"), (0xCF, "oe"),
-    (0xD0, "endash"), (0xD1, "emdash"), (0xD2, "quotedblleft"), (0xD3, "quotedblright"),
-    (0xD4, "quoteleft"), (0xD5, "quoteright"), (0xD6, "divide"), (0xD7, "lozenge"),
-    (0xD8, "ydieresis"), (0xD9, "Ydieresis"), (0xDA, "fraction"), (0xDB, "currency"),
-    (0xDC, "guilsinglleft"), (0xDD, "guilsinglright"), (0xDE, "fi"), (0xDF, "fl"),
-    (0xE0, "daggerdbl"), (0xE1, "periodcentered"), (0xE2, "quotesinglbase"),
-    (0xE3, "quotedblbase"), (0xE4, "perthousand"), (0xE5, "Acircumflex"),
-    (0xE6, "Ecircumflex"), (0xE7, "Aacute"), (0xE8, "Edieresis"), (0xE9, "Egrave"),
-    (0xEA, "Iacute"), (0xEB, "Icircumflex"), (0xEC, "Idieresis"), (0xED, "Igrave"),
-    (0xEE, "Oacute"), (0xEF, "Ocircumflex"), (0xF1, "Ograve"), (0xF2, "Uacute"),
-    (0xF3, "Ucircumflex"), (0xF4, "Ugrave"), (0xF5, "dotlessi"), (0xF6, "circumflex"),
-    (0xF7, "tilde"), (0xF8, "macron"), (0xF9, "breve"), (0xFA, "dotaccent"),
-    (0xFB, "ring"), (0xFC, "cedilla"), (0xFD, "hungarumlaut"), (0xFE, "ogonek"),
+    (0x80, "Adieresis"),
+    (0x81, "Aring"),
+    (0x82, "Ccedilla"),
+    (0x83, "Eacute"),
+    (0x84, "Ntilde"),
+    (0x85, "Odieresis"),
+    (0x86, "Udieresis"),
+    (0x87, "aacute"),
+    (0x88, "agrave"),
+    (0x89, "acircumflex"),
+    (0x8A, "adieresis"),
+    (0x8B, "atilde"),
+    (0x8C, "aring"),
+    (0x8D, "ccedilla"),
+    (0x8E, "eacute"),
+    (0x8F, "egrave"),
+    (0x90, "ecircumflex"),
+    (0x91, "edieresis"),
+    (0x92, "iacute"),
+    (0x93, "igrave"),
+    (0x94, "icircumflex"),
+    (0x95, "idieresis"),
+    (0x96, "ntilde"),
+    (0x97, "oacute"),
+    (0x98, "ograve"),
+    (0x99, "ocircumflex"),
+    (0x9A, "odieresis"),
+    (0x9B, "otilde"),
+    (0x9C, "uacute"),
+    (0x9D, "ugrave"),
+    (0x9E, "ucircumflex"),
+    (0x9F, "udieresis"),
+    (0xA0, "dagger"),
+    (0xA1, "degree"),
+    (0xA2, "cent"),
+    (0xA3, "sterling"),
+    (0xA4, "section"),
+    (0xA5, "bullet"),
+    (0xA6, "paragraph"),
+    (0xA7, "germandbls"),
+    (0xA8, "registered"),
+    (0xA9, "copyright"),
+    (0xAA, "trademark"),
+    (0xAB, "acute"),
+    (0xAC, "dieresis"),
+    (0xAD, "notequal"),
+    (0xAE, "AE"),
+    (0xAF, "Oslash"),
+    (0xB0, "infinity"),
+    (0xB1, "plusminus"),
+    (0xB2, "lessequal"),
+    (0xB3, "greaterequal"),
+    (0xB4, "yen"),
+    (0xB5, "mu"),
+    (0xB6, "partialdiff"),
+    (0xB7, "summation"),
+    (0xB8, "product"),
+    (0xB9, "pi"),
+    (0xBA, "integral"),
+    (0xBB, "ordfeminine"),
+    (0xBC, "ordmasculine"),
+    (0xBD, "Omega"),
+    (0xBE, "ae"),
+    (0xBF, "oslash"),
+    (0xC0, "questiondown"),
+    (0xC1, "exclamdown"),
+    (0xC2, "logicalnot"),
+    (0xC3, "radical"),
+    (0xC4, "florin"),
+    (0xC5, "approxequal"),
+    (0xC6, "Delta"),
+    (0xC7, "guillemotleft"),
+    (0xC8, "guillemotright"),
+    (0xC9, "ellipsis"),
+    (0xCA, "space"),
+    (0xCB, "Agrave"),
+    (0xCC, "Atilde"),
+    (0xCD, "Otilde"),
+    (0xCE, "OE"),
+    (0xCF, "oe"),
+    (0xD0, "endash"),
+    (0xD1, "emdash"),
+    (0xD2, "quotedblleft"),
+    (0xD3, "quotedblright"),
+    (0xD4, "quoteleft"),
+    (0xD5, "quoteright"),
+    (0xD6, "divide"),
+    (0xD7, "lozenge"),
+    (0xD8, "ydieresis"),
+    (0xD9, "Ydieresis"),
+    (0xDA, "fraction"),
+    (0xDB, "currency"),
+    (0xDC, "guilsinglleft"),
+    (0xDD, "guilsinglright"),
+    (0xDE, "fi"),
+    (0xDF, "fl"),
+    (0xE0, "daggerdbl"),
+    (0xE1, "periodcentered"),
+    (0xE2, "quotesinglbase"),
+    (0xE3, "quotedblbase"),
+    (0xE4, "perthousand"),
+    (0xE5, "Acircumflex"),
+    (0xE6, "Ecircumflex"),
+    (0xE7, "Aacute"),
+    (0xE8, "Edieresis"),
+    (0xE9, "Egrave"),
+    (0xEA, "Iacute"),
+    (0xEB, "Icircumflex"),
+    (0xEC, "Idieresis"),
+    (0xED, "Igrave"),
+    (0xEE, "Oacute"),
+    (0xEF, "Ocircumflex"),
+    (0xF1, "Ograve"),
+    (0xF2, "Uacute"),
+    (0xF3, "Ucircumflex"),
+    (0xF4, "Ugrave"),
+    (0xF5, "dotlessi"),
+    (0xF6, "circumflex"),
+    (0xF7, "tilde"),
+    (0xF8, "macron"),
+    (0xF9, "breve"),
+    (0xFA, "dotaccent"),
+    (0xFB, "ring"),
+    (0xFC, "cedilla"),
+    (0xFD, "hungarumlaut"),
+    (0xFE, "ogonek"),
     (0xFF, "caron"),
 ];
 
 /// StandardEncoding's deviations from ASCII (PDF spec Annex D).
 const STANDARD_DIFFS: &[(u8, &str)] = &[
-    (0x27, "quoteright"), (0x60, "quoteleft"),
-    (0xA1, "exclamdown"), (0xA2, "cent"), (0xA3, "sterling"), (0xA4, "fraction"),
-    (0xA5, "yen"), (0xA6, "florin"), (0xA7, "section"), (0xA8, "currency"),
-    (0xA9, "quotesingle"), (0xAA, "quotedblleft"), (0xAB, "guillemotleft"),
-    (0xAC, "guilsinglleft"), (0xAD, "guilsinglright"), (0xAE, "fi"), (0xAF, "fl"),
-    (0xB1, "endash"), (0xB2, "dagger"), (0xB3, "daggerdbl"), (0xB4, "periodcentered"),
-    (0xB6, "paragraph"), (0xB7, "bullet"), (0xB8, "quotesinglbase"),
-    (0xB9, "quotedblbase"), (0xBA, "quotedblright"), (0xBB, "guillemotright"),
-    (0xBC, "ellipsis"), (0xBD, "perthousand"), (0xBF, "questiondown"),
-    (0xC1, "grave"), (0xC2, "acute"), (0xC3, "circumflex"), (0xC4, "tilde"),
-    (0xC5, "macron"), (0xC6, "breve"), (0xC7, "dotaccent"), (0xC8, "dieresis"),
-    (0xCA, "ring"), (0xCB, "cedilla"), (0xCD, "hungarumlaut"), (0xCE, "ogonek"),
-    (0xCF, "caron"), (0xD0, "emdash"),
-    (0xE1, "AE"), (0xE3, "ordfeminine"), (0xE8, "Lslash"), (0xE9, "Oslash"),
-    (0xEA, "OE"), (0xEB, "ordmasculine"),
-    (0xF1, "ae"), (0xF5, "dotlessi"), (0xF8, "lslash"), (0xF9, "oslash"),
-    (0xFA, "oe"), (0xFB, "germandbls"),
+    (0x27, "quoteright"),
+    (0x60, "quoteleft"),
+    (0xA1, "exclamdown"),
+    (0xA2, "cent"),
+    (0xA3, "sterling"),
+    (0xA4, "fraction"),
+    (0xA5, "yen"),
+    (0xA6, "florin"),
+    (0xA7, "section"),
+    (0xA8, "currency"),
+    (0xA9, "quotesingle"),
+    (0xAA, "quotedblleft"),
+    (0xAB, "guillemotleft"),
+    (0xAC, "guilsinglleft"),
+    (0xAD, "guilsinglright"),
+    (0xAE, "fi"),
+    (0xAF, "fl"),
+    (0xB1, "endash"),
+    (0xB2, "dagger"),
+    (0xB3, "daggerdbl"),
+    (0xB4, "periodcentered"),
+    (0xB6, "paragraph"),
+    (0xB7, "bullet"),
+    (0xB8, "quotesinglbase"),
+    (0xB9, "quotedblbase"),
+    (0xBA, "quotedblright"),
+    (0xBB, "guillemotright"),
+    (0xBC, "ellipsis"),
+    (0xBD, "perthousand"),
+    (0xBF, "questiondown"),
+    (0xC1, "grave"),
+    (0xC2, "acute"),
+    (0xC3, "circumflex"),
+    (0xC4, "tilde"),
+    (0xC5, "macron"),
+    (0xC6, "breve"),
+    (0xC7, "dotaccent"),
+    (0xC8, "dieresis"),
+    (0xCA, "ring"),
+    (0xCB, "cedilla"),
+    (0xCD, "hungarumlaut"),
+    (0xCE, "ogonek"),
+    (0xCF, "caron"),
+    (0xD0, "emdash"),
+    (0xE1, "AE"),
+    (0xE3, "ordfeminine"),
+    (0xE8, "Lslash"),
+    (0xE9, "Oslash"),
+    (0xEA, "OE"),
+    (0xEB, "ordmasculine"),
+    (0xF1, "ae"),
+    (0xF5, "dotlessi"),
+    (0xF8, "lslash"),
+    (0xF9, "oslash"),
+    (0xFA, "oe"),
+    (0xFB, "germandbls"),
 ];
 
 fn macroman_table() -> EncTable {
@@ -327,7 +616,21 @@ enum CTok<'a> {
 fn is_delim_or_ws(c: u8) -> bool {
     matches!(
         c,
-        b' ' | b'\t' | b'\r' | b'\n' | b'\x0c' | b'\0' | b'<' | b'>' | b'[' | b']' | b'(' | b')' | b'/' | b'%' | b'{' | b'}'
+        b' ' | b'\t'
+            | b'\r'
+            | b'\n'
+            | b'\x0c'
+            | b'\0'
+            | b'<'
+            | b'>'
+            | b'['
+            | b']'
+            | b'('
+            | b')'
+            | b'/'
+            | b'%'
+            | b'{'
+            | b'}'
     )
 }
 
@@ -387,7 +690,8 @@ fn cmap_tokens(data: &[u8]) -> Vec<CTok<'_>> {
                     while i < data.len() && data[i] != b'>' {
                         i += 1;
                     }
-                    let hex: Vec<u8> = data[start..i].iter().copied().filter(|c| c.is_ascii_hexdigit()).collect();
+                    let hex: Vec<u8> =
+                        data[start..i].iter().copied().filter(|c| c.is_ascii_hexdigit()).collect();
                     i += 1; // '>'
                     match hex_bytes(&hex) {
                         Some(b) => out.push(CTok::Hex(b)),
@@ -450,7 +754,7 @@ fn cmap_tokens(data: &[u8]) -> Vec<CTok<'_>> {
 }
 
 fn utf16be_to_string(bytes: &[u8]) -> Option<String> {
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         // single byte destination: treat as Latin-1
         return Some(bytes.iter().map(|&b| b as char).collect());
     }
@@ -505,7 +809,9 @@ fn tounicode_codec(cmap: &[u8]) -> Option<FontCodec> {
             CTok::Kw(k) if *k == b"beginbfrange" => {
                 i += 1;
                 loop {
-                    let (Some(CTok::Hex(lo)), Some(CTok::Hex(hi))) = (toks.get(i), toks.get(i + 1)) else { break };
+                    let (Some(CTok::Hex(lo)), Some(CTok::Hex(hi))) = (toks.get(i), toks.get(i + 1)) else {
+                        break;
+                    };
                     let (lo_n, hi_n) = (be_num(lo), be_num(hi));
                     let width = lo.len();
                     if hi_n < lo_n || hi_n - lo_n > 65_535 {
@@ -524,10 +830,10 @@ fn tounicode_codec(cmap: &[u8]) -> Option<FontCodec> {
                             let mut j = i + 3;
                             let mut code = lo_n;
                             while let Some(CTok::Hex(dst)) = toks.get(j) {
-                                if code <= hi_n {
-                                    if let Some(s) = utf16be_to_string(dst) {
-                                        to_uni.insert(num_be(code, width), s);
-                                    }
+                                if code <= hi_n
+                                    && let Some(s) = utf16be_to_string(dst)
+                                {
+                                    to_uni.insert(num_be(code, width), s);
                                 }
                                 code += 1;
                                 j += 1;
@@ -615,23 +921,23 @@ pub(crate) fn codec_for_font(doc: &Document, font: &Dictionary) -> FontCodec {
     // Prefer ToUnicode when present.
     if let Ok(tu) = font.get(b"ToUnicode") {
         let tu = resolve(doc, tu);
-        if let Object::Stream(stream) = tu {
-            if let Ok(data) = stream.decompressed_content() {
-                if let Some(codec) = tounicode_codec(&data) {
-                    return codec;
-                }
-            }
+        if let Object::Stream(stream) = tu
+            && let Ok(data) = stream.decompressed_content()
+            && let Some(codec) = tounicode_codec(&data)
+        {
+            return codec;
         }
     }
-    let subtype = font
-        .get(b"Subtype")
-        .ok()
-        .and_then(|o| o.as_name().ok())
-        .map(|n| n.to_vec())
-        .unwrap_or_default();
+    let subtype =
+        font.get(b"Subtype").ok().and_then(|o| o.as_name().ok()).map(|n| n.to_vec()).unwrap_or_default();
     if subtype == b"Type0" {
         // Composite font without a usable ToUnicode: display-only, 2-byte codes.
-        return FontCodec { to_uni: HashMap::new(), from_uni: HashMap::new(), code_len: 2, invertible: false };
+        return FontCodec {
+            to_uni: HashMap::new(),
+            from_uni: HashMap::new(),
+            code_len: 2,
+            invertible: false,
+        };
     }
     // A Type3 font's codes mean nothing outside its own /Differences: there
     // is no base encoding to fall back on.
@@ -667,7 +973,11 @@ pub(crate) fn codec_for_font(doc: &Document, font: &Dictionary) -> FontCodec {
                 // Without a BaseEncoding, the base is the font's built-in
                 // encoding: unknowable for symbolic fonts, nonexistent for
                 // Type3, ~WinAnsi otherwise.
-                if symbolic || type3 { [None; 256] } else { winansi_table() }
+                if symbolic || type3 {
+                    [None; 256]
+                } else {
+                    winansi_table()
+                }
             });
             if let Ok(Object::Array(diffs)) = enc.get(b"Differences").map(|o| resolve(doc, o)) {
                 let mut code = 0usize;
@@ -837,7 +1147,8 @@ pub fn runs_to_text(runs: &[TextRun]) -> String {
         let mut previous: Option<&TextRun> = None;
         for run in line.iter() {
             if let Some(prev) = previous {
-                let touching = prev.text.ends_with(char::is_whitespace) || run.text.starts_with(char::is_whitespace);
+                let touching =
+                    prev.text.ends_with(char::is_whitespace) || run.text.starts_with(char::is_whitespace);
                 let gap = match prev.width {
                     Some(w) => run.x - (prev.x + w) > prev.display_size.abs() * 0.2,
                     None => true,
@@ -1003,7 +1314,16 @@ fn walk_content(
                                 let adv = scope.widths(&gs.font_res).and_then(|gw| advance(gw, bytes, &st));
                                 let (text, editable) = decode(&gs.font_res, bytes);
                                 let here = Mat::translate(acc.unwrap_or(0.0), 0.0).then(&tm);
-                                runs.push(make_run(op_index, Some(tj_item), &gs, &here, adv, text, editable, in_form));
+                                runs.push(make_run(
+                                    op_index,
+                                    Some(tj_item),
+                                    &gs,
+                                    &here,
+                                    adv,
+                                    text,
+                                    editable,
+                                    in_form,
+                                ));
                                 acc = match (acc, adv) {
                                     (Some(a), Some(w)) => Some(a + w),
                                     _ => None,
@@ -1026,7 +1346,9 @@ fn walk_content(
                     continue;
                 }
                 let Some(Object::Name(name)) = op.operands.first() else { continue };
-                let Some(xobjs) = res.get(b"XObject").ok().map(|o| resolve(doc, o)).and_then(|o| o.as_dict().ok()) else {
+                let Some(xobjs) =
+                    res.get(b"XObject").ok().map(|o| resolve(doc, o)).and_then(|o| o.as_dict().ok())
+                else {
                     continue;
                 };
                 let Ok(entry) = xobjs.get(name) else { continue };
@@ -1101,6 +1423,7 @@ pub struct EditOutcome {
 ///    the run's line shifts by the width delta and un-shifts at the next
 ///    line break.
 /// 3. In-place patch — when widths are unknown or the text matrix is rotated.
+///
 /// When the font's encoding can't express the new text at all, a matching
 /// system font is subset-embedded and just this run switches to it (see
 /// `fonts`); the returned [`EditOutcome`] says so.
@@ -1123,12 +1446,12 @@ pub fn edit_run(doc: &mut Document, page_no: u32, run: &TextRun, new_text: &str)
     let widths = page_font_widths(doc, page_id);
 
     let content_bytes = doc.get_page_content(page_id);
-    let mut content = Content::decode(&content_bytes).map_err(|e| anyhow!("couldn't parse page content: {e}"))?;
+    let mut content =
+        Content::decode(&content_bytes).map_err(|e| anyhow!("couldn't parse page content: {e}"))?;
 
     if try_rewrap(&mut content.operations, run.op_index, run.tj_item, new_text, codec, &widths).is_some() {
         let encoded = content.encode().map_err(|e| anyhow!("couldn't re-encode page content: {e}"))?;
-        doc.change_page_content(page_id, encoded)
-            .map_err(|e| anyhow!("couldn't write page content: {e}"))?;
+        doc.change_page_content(page_id, encoded).map_err(|e| anyhow!("couldn't write page content: {e}"))?;
         return Ok(EditOutcome::default());
     }
 
@@ -1152,8 +1475,7 @@ pub fn edit_run(doc: &mut Document, page_no: u32, run: &TextRun, new_text: &str)
     reflow_line(&mut content.operations, run.op_index, run.tj_item, &old_bytes, &new_bytes, &widths, None);
 
     let encoded = content.encode().map_err(|e| anyhow!("couldn't re-encode page content: {e}"))?;
-    doc.change_page_content(page_id, encoded)
-        .map_err(|e| anyhow!("couldn't write page content: {e}"))?;
+    doc.change_page_content(page_id, encoded).map_err(|e| anyhow!("couldn't write page content: {e}"))?;
     Ok(EditOutcome::default())
 }
 
@@ -1176,7 +1498,8 @@ fn refont_edit(doc: &mut Document, page_id: ObjectId, run: &TextRun, new_text: &
     }
 
     let content_bytes = doc.get_page_content(page_id);
-    let mut content = Content::decode(&content_bytes).map_err(|e| anyhow!("couldn't parse page content: {e}"))?;
+    let mut content =
+        Content::decode(&content_bytes).map_err(|e| anyhow!("couldn't parse page content: {e}"))?;
     let ops = &mut content.operations;
 
     let stale = || anyhow!("content changed since runs were listed — reload the page");
@@ -1233,8 +1556,7 @@ fn refont_edit(doc: &mut Document, page_id: ObjectId, run: &TextRun, new_text: &
     reflow_line(ops, edit_idx, edit_tj, &old_bytes, &new_bytes, &widths, Some(&run.font_res));
 
     let encoded = content.encode().map_err(|e| anyhow!("couldn't re-encode page content: {e}"))?;
-    doc.change_page_content(page_id, encoded)
-        .map_err(|e| anyhow!("couldn't write page content: {e}"))?;
+    doc.change_page_content(page_id, encoded).map_err(|e| anyhow!("couldn't write page content: {e}"))?;
     Ok(EditOutcome { refont: Some(embedded.label) })
 }
 
@@ -1252,16 +1574,13 @@ fn font_identity(doc: &Document, page_id: ObjectId, font_res: &str) -> (String, 
         resolve(doc, &font).as_dict().ok().cloned()
     })();
     let Some(font) = font else { return (base, hints) };
-    if let Ok(b) = font.get(b"BaseFont") {
-        if let Ok(name) = resolve(doc, b).as_name() {
-            base = String::from_utf8_lossy(name).into_owned();
-        }
+    if let Ok(b) = font.get(b"BaseFont")
+        && let Ok(name) = resolve(doc, b).as_name()
+    {
+        base = String::from_utf8_lossy(name).into_owned();
     }
-    if let Some(desc) = font
-        .get(b"FontDescriptor")
-        .ok()
-        .map(|o| resolve(doc, o))
-        .and_then(|o| o.as_dict().ok())
+    if let Some(desc) =
+        font.get(b"FontDescriptor").ok().map(|o| resolve(doc, o)).and_then(|o| o.as_dict().ok())
     {
         if let Some(flags) = desc.get(b"Flags").ok().and_then(|f| f.as_i64().ok()) {
             hints.fixed = flags & 1 != 0;
@@ -1445,9 +1764,7 @@ fn try_rewrap(
 
     // The edited line, by op identity. (A multi-item TJ never matches — its
     // recorded tj_item is 0 with simple=false, and simple gates below.)
-    let e = lines
-        .iter()
-        .position(|l| l.op_index == edit_op && l.tj_item.is_some() == edit_tj.is_some())?;
+    let e = lines.iter().position(|l| l.op_index == edit_op && l.tj_item.is_some() == edit_tj.is_some())?;
     if !lines[e].simple || edit_tj.is_some_and(|k| k != 0) {
         return None;
     }
@@ -1485,7 +1802,8 @@ fn try_rewrap(
         start -= 1;
     }
     let mut end = e; // inclusive
-    while end + 1 < lines.len() && same_family(&lines[end + 1]) && step_ok(&lines[end], &lines[end + 1], lead) {
+    while end + 1 < lines.len() && same_family(&lines[end + 1]) && step_ok(&lines[end], &lines[end + 1], lead)
+    {
         end += 1;
     }
     if end == start {
@@ -1687,6 +2005,8 @@ fn reflow_line(
     let mut shift_active = false;
     let mut inserts: Vec<(usize, Operation)> = Vec::new();
 
+    // Indexed on purpose: the walk stops early and `i` is where inserts go.
+    #[allow(clippy::needless_range_loop)]
     for i in (edit_op + 1)..ops.len() {
         match ops[i].operator.clone().as_str() {
             "BT" | "ET" => break,
@@ -1695,7 +2015,8 @@ fn reflow_line(
                 if ops[i].operands.len() != 6 {
                     break;
                 }
-                let (a, b, c, d) = (opnum(&ops[i], 0), opnum(&ops[i], 1), opnum(&ops[i], 2), opnum(&ops[i], 3));
+                let (a, b, c, d) =
+                    (opnum(&ops[i], 0), opnum(&ops[i], 1), opnum(&ops[i], 2), opnum(&ops[i], 3));
                 if (a - 1.0).abs() > EPS || b.abs() > EPS || c.abs() > EPS || (d - 1.0).abs() > EPS {
                     // Rotated/scaled reset: absolute, so nothing to undo — stop.
                     break;
@@ -1921,8 +2242,7 @@ mod tests {
         for py in y0..y1.min(img.height as usize) {
             for px in x0..x1.min(img.width as usize) {
                 let o = (py * img.width as usize + px) * 4;
-                let (r, g, b, a) =
-                    (img.pixels[o], img.pixels[o + 1], img.pixels[o + 2], img.pixels[o + 3]);
+                let (r, g, b, a) = (img.pixels[o], img.pixels[o + 1], img.pixels[o + 2], img.pixels[o + 3]);
                 if a > 128 && (r as u32 + g as u32 + b as u32) < 600 {
                     inked += 1;
                 }
@@ -2188,13 +2508,13 @@ mod tests {
         edit_run(&mut doc, 1, &runs[0], "Tip.").unwrap();
 
         let after = text_runs(&doc, 1).unwrap();
-        assert!(after[0].text.split_whitespace().count() > 1, "shrunk line must pull words up: {:?}", after[0].text);
-        let joined = after
-            .iter()
-            .map(|r| r.text.clone())
-            .filter(|t| !t.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
+        assert!(
+            after[0].text.split_whitespace().count() > 1,
+            "shrunk line must pull words up: {:?}",
+            after[0].text
+        );
+        let joined =
+            after.iter().map(|r| r.text.clone()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
         assert_eq!(joined, "Tip. the lazy dog while the cat naps quietly indoors.");
     }
 
@@ -2243,7 +2563,11 @@ mod tests {
             endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend";
         let codec = tounicode_codec(cmap).expect("cmap parses");
         assert_eq!(codec.code_len, 1);
-        assert_eq!(codec.decode(b"ABCDab"), "XYZDab", "array-form bfrange must map each code to its own entry");
+        assert_eq!(
+            codec.decode(b"ABCDab"),
+            "XYZDab",
+            "array-form bfrange must map each code to its own entry"
+        );
         assert!(codec.invertible);
         assert_eq!(codec.encode("XYZ"), Some(b"ABC".to_vec()));
 
@@ -2275,10 +2599,18 @@ mod tests {
         let runs = text_runs(&doc, 1).unwrap();
         assert_eq!(runs.len(), 2);
         // Tm scale 12 × Tf 1 at (20,30), shifted by the cm (100,50).
-        assert!((runs[0].x - 120.0).abs() < 0.01 && (runs[0].y - 80.0).abs() < 0.01, "got ({},{})", runs[0].x, runs[0].y);
+        assert!(
+            (runs[0].x - 120.0).abs() < 0.01 && (runs[0].y - 80.0).abs() < 0.01,
+            "got ({},{})",
+            runs[0].x,
+            runs[0].y
+        );
         assert!((runs[0].display_size - 12.0).abs() < 0.01, "got {}", runs[0].display_size);
         assert!((runs[0].font_size - 1.0).abs() < 0.01, "nominal Tf size must stay");
-        assert!((runs[0].width.unwrap() - helv_w("AB", 12.0)).abs() < 0.01, "user-space width includes the Tm scale");
+        assert!(
+            (runs[0].width.unwrap() - helv_w("AB", 12.0)).abs() < 0.01,
+            "user-space width includes the Tm scale"
+        );
         // After Q the cm is gone.
         assert!((runs[1].x - 50.0).abs() < 0.01 && (runs[1].y - 700.0).abs() < 0.01);
         assert!((runs[1].display_size - 12.0).abs() < 0.01);
@@ -2287,7 +2619,8 @@ mod tests {
     #[test]
     fn text_inside_form_xobjects_is_listed_read_only() {
         use lopdf::{dictionary, Stream};
-        let mut doc = one_page_doc(helv(), b"BT /F1 12 Tf 50 700 Td (Page) Tj ET q 1 0 0 1 200 100 cm /Fx Do Q");
+        let mut doc =
+            one_page_doc(helv(), b"BT /F1 12 Tf 50 700 Td (Page) Tj ET q 1 0 0 1 200 100 cm /Fx Do Q");
         let page_id = doc.get_pages()[&1];
         let font_ref = {
             let page = doc.get_dictionary(page_id).unwrap();
@@ -2316,7 +2649,12 @@ mod tests {
         assert!(inside.in_form && !inside.editable);
         assert!(!runs[0].in_form && runs[0].editable);
         // (5,5) in form space → +Matrix (10,20) → +cm (200,100).
-        assert!((inside.x - 215.0).abs() < 0.01 && (inside.y - 125.0).abs() < 0.01, "got ({},{})", inside.x, inside.y);
+        assert!(
+            (inside.x - 215.0).abs() < 0.01 && (inside.y - 125.0).abs() < 0.01,
+            "got ({},{})",
+            inside.x,
+            inside.y
+        );
         assert!(edit_run(&mut doc, 1, &inside, "Nope").is_err(), "form text must refuse in-place edits");
         // find_replace skips it without error and still edits page-level text.
         assert_eq!(find_replace(&mut doc, 1, "Inside", "Out").unwrap(), 0);
@@ -2347,7 +2685,11 @@ mod tests {
         let doc = one_page_doc(font, b"BT /F1 20 Tf 50 700 Td (aa) Tj ET");
         let runs = text_runs(&doc, 1).unwrap();
         assert_eq!(runs[0].text, "aa");
-        assert!((runs[0].width.unwrap() - 20.0).abs() < 0.01, "2 × 0.5em × 20pt = 20, got {:?}", runs[0].width);
+        assert!(
+            (runs[0].width.unwrap() - 20.0).abs() < 0.01,
+            "2 × 0.5em × 20pt = 20, got {:?}",
+            runs[0].width
+        );
         // Codes outside /Differences decode as unknown rather than as WinAnsi.
         let doc2 = one_page_doc(
             dictionary! {
