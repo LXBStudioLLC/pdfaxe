@@ -878,12 +878,13 @@ fn cancelling_the_password_prompt_keeps_the_current_document() {
     assert!(w.state().pw_prompt.is_some());
     assert_eq!(doc(&w).path, plain, "the open document stays until the new one really opens");
 
-    // The owner password of an RC4 file cannot open it; say so, don't show garbage.
-    w.get_by_role(Role::PasswordInput).type_text("owner-secret");
+    // A wrong password is said to be wrong, and the prompt stays up.
+    w.get_by_role(Role::PasswordInput).type_text("not-the-password");
     w.run();
     click(&mut w, "Unlock");
     let error = w.state().pw_prompt.as_ref().and_then(|p| p.error.clone()).unwrap_or_default();
-    assert!(error.contains("owner"), "{error}");
+    assert!(error.contains("does not open"), "{error}");
+    assert_eq!(doc(&w).path, plain);
 
     click(&mut w, "Cancel");
     assert!(w.state().pw_prompt.is_none());

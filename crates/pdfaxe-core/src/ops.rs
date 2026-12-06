@@ -42,9 +42,11 @@ pub enum OpenError {
     PasswordRequired,
     #[error("that password does not open this PDF")]
     WrongPassword,
-    /// The password is the document's owner (permissions) password and the
-    /// file uses RC4 or AES-128, where opening with it is not supported: the
-    /// result would be unreadable content, so it is refused.
+    /// The password was accepted but what it decrypts is unreadable - seen
+    /// when an owner (permissions) password authenticates and the key derived
+    /// from it is wrong. Unreadable content is refused, never shown as a
+    /// document. (With the current PDF library the owner password opens RC4,
+    /// AES-128 and AES-256 files correctly; this stays as the safety net.)
     #[error("that is this PDF's owner (permissions) password — PDFAxe needs the password that opens the document")]
     NeedsOpenPassword,
     #[error("this PDF is encrypted in a way PDFAxe cannot read ({0})")]
@@ -695,11 +697,11 @@ mod tests {
         let mut doc = load(fixture("sample-a.pdf")).unwrap();
         let first = doc.get_pages()[&1];
         doc.objects.remove(&first);
-        assert_eq!(doc.get_pages().len(), 4);
 
         let mut buf = Vec::new();
         doc.clone().save_to(&mut buf).unwrap();
         let mut reopened = open_bytes(buf, None).unwrap().doc;
+        assert_eq!(reopened.get_pages().len(), 4, "a page the file does not contain is not a page");
         assert_eq!(null_dangling_refs(&mut reopened), 0, "opening already made them null");
 
         let sels: Vec<PageSel> = (1..=4).map(PageSel::plain).collect();
@@ -1084,19 +1086,19 @@ mod open_tests {
         }
     }
 
-    /// With RC4 and AES-128 the library authenticates the owner password but
-    /// derives the wrong key from it, leaving unreadable content behind. That
-    /// must surface as an error, never as an "opened" document. AES-256
-    /// derives the key correctly and opens.
+    /// The owner (permissions) password opens the document as well as the
+    /// open password does - and what comes back is the real content, on
+    /// every cipher. (An older PDF library derived the wrong key from it for
+    /// RC4 and AES-128; `decryption_looks_wrong` still guards against that.)
     #[test]
-    fn the_owner_password_opens_correctly_or_is_refused() {
-        for name in ["encrypted-user-rc4.pdf", "encrypted-user-aes128.pdf"] {
-            let err = open(fixture(name), Some(OWNER_PW)).err().expect("garbage must not be returned as a document");
-            assert_eq!(open_error(&err), Some(&OpenError::NeedsOpenPassword), "{name}: {err:#}");
+    fn the_owner_password_opens_the_document_too() {
+        for name in ["encrypted-user-rc4.pdf", "encrypted-user-aes128.pdf", "encrypted-user-aes256.pdf"] {
+            let o = open(fixture(name), Some(OWNER_PW)).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            assert_eq!(o.protection, Protection::Password, "{name}");
+            assert_eq!(info(&o.doc).pages, 5, "{name}");
+            assert!(extract_text(&o.doc, 3).unwrap().contains("page 3"), "{name}");
+            crate::render::render_page_rgba(&o.bytes, 1, 120).unwrap_or_else(|e| panic!("{name}: {e:#}"));
         }
-        let o = open(fixture("encrypted-user-aes256.pdf"), Some(OWNER_PW)).unwrap();
-        assert_eq!(o.protection, Protection::Password);
-        assert!(extract_text(&o.doc, 3).unwrap().contains("page 3"));
     }
 
     #[test]
