@@ -52,6 +52,11 @@ jobs:
           $cargo = ($meta.packages | Where-Object { $_.name -eq 'pdfaxe-app' }).version
           $tag = $env:GITHUB_REF_NAME.TrimStart('v')
           if ($tag -ne $cargo) { throw "tag $env:GITHUB_REF_NAME does not match Cargo.toml version $cargo" }
+          # The release notes come from CHANGELOG.md. Fail now, before anything
+          # is built or signed, if this version has no dated section there.
+          $heading = Select-String -Path CHANGELOG.md -Pattern ('^## \[' + [regex]::Escape($tag) + '\]') | Select-Object -First 1
+          if (-not $heading) { throw "CHANGELOG.md has no section for $tag" }
+          if ($heading.Line -notmatch '\d{4}-\d{2}-\d{2}') { throw "CHANGELOG.md says '$($heading.Line)' - put the release date in that heading before tagging" }
 
       # Nothing is signed that does not pass its tests.
       - name: Test
