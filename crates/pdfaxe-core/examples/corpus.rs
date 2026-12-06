@@ -33,8 +33,8 @@ use pdfaxe_core::lopdf::Document;
 use pdfaxe_core::render::render_page_rgba;
 use pdfaxe_core::text::{edit_run, text_runs};
 use pdfaxe_core::{
-    assemble, extract_text, info, open_bytes, open_error, page_numbers, redact_pages, strip_metadata, watermark,
-    OpenError, PageSel, RedactOpts, RedactRect, StampOpts,
+    assemble, extract_text, flatten_form, form_fields, info, open_bytes, open_error, page_numbers, redact_pages,
+    set_field, strip_metadata, watermark, FieldKind, OpenError, PageSel, RedactOpts, RedactRect, StampOpts,
 };
 
 fn main() {
@@ -221,6 +221,68 @@ fn one_file(path: &Path) {
         Ok(())
     });
 
+    let fields = stage("fields", || Ok(form_fields(&doc))).unwrap_or_default();
+    if !fields.is_empty() {
+        println!("NOTE fields {}", fields.len());
+        stage("fill", || {
+            let mut d = doc.clone();
+            let (mut set, mut refused) = (0usize, 0usize);
+            for field in fields.iter().filter(|f| f.fillable()) {
+                let value = match field.kind {
+                    FieldKind::Text => match field.max_len {
+                        Some(n) => "Corpus 42".chars().take(n).collect(),
+                        None if field.multiline => "Corpus 42 fills this field with enough words to wrap.\nTwice.".to_owned(),
+                        None => "Corpus 42".to_owned(),
+                    },
+                    FieldKind::Checkbox => "yes".to_owned(),
+                    _ => field.options.first().cloned().unwrap_or_default(),
+                };
+                match set_field(&mut d, &field.name, &value) {
+                    Ok(()) => set += 1,
+                    Err(e) => {
+                        refused += 1;
+                        if refused <= 2 {
+                            println!("NOTE fill-refused {}", one_line(&format!("{} = {value:?}: {e:#}", field.name)));
+                        }
+                    }
+                }
+            }
+            println!("NOTE filled {set} refused {refused}");
+            // What was set must read back, survive a save, and still draw.
+            let after = form_fields(&d);
+            anyhow::ensure!(after.len() == fields.len(), "field count changed: {} -> {}", fields.len(), after.len());
+            let buf = serialize(&mut d)?;
+            let again = open_bytes(buf.clone(), None)?;
+            anyhow::ensure!(form_fields(&again.doc).len() == fields.len(), "fields lost on save");
+            let page = fields.iter().flat_map(|f| f.widgets.iter()).map(|w| w.page).find(|p| *p >= 1).unwrap_or(1);
+            if rendered_before {
+                render_page_rgba(&buf, page, 300).map_err(|e| anyhow::anyhow!("filled page no longer renders: {e:#}"))?;
+            }
+            let sels: Vec<PageSel> = (1..=pages).map(PageSel::plain).collect();
+            let mut saved = assemble(vec![(d.clone(), sels)])?;
+            let through_save = serialize(&mut saved)?;
+            let reopened = open_bytes(through_save, None)?;
+            anyhow::ensure!(
+                form_fields(&reopened.doc).len() == fields.len(),
+                "fields lost through the save path: {} -> {}",
+                fields.len(),
+                form_fields(&reopened.doc).len()
+            );
+            Ok(())
+        });
+        stage("flatten", || {
+            let mut d = doc.clone();
+            flatten_form(&mut d)?;
+            anyhow::ensure!(form_fields(&d).is_empty(), "fields remain after flattening");
+            let buf = serialize(&mut d)?;
+            open_bytes(buf.clone(), None)?;
+            if rendered_before {
+                render_page_rgba(&buf, 1, 300).map_err(|e| anyhow::anyhow!("flattened page no longer renders: {e:#}"))?;
+            }
+            Ok(())
+        });
+    }
+
     if rendered_before {
         stage("redact", || {
             let mut d = doc.clone();
@@ -361,6 +423,8 @@ fn whole_folder(folder: &Path, jobs: usize, timeout: Duration, report: Option<&P
     let mut lines: Vec<String> = Vec::new();
     let mut hunted = 0usize;
     let (mut opened, mut locked, mut gap, mut clean) = (0usize, 0usize, 0usize, 0usize);
+    let (mut with_forms, mut fields_total, mut filled_total, mut refused_total) = (0usize, 0usize, 0usize, 0usize);
+    let mut refusals: Vec<String> = Vec::new();
     let mut open_errors: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut slow_stages: Vec<(u128, String)> = Vec::new();
     let mut stage_errors: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -397,6 +461,15 @@ fn whole_folder(folder: &Path, jobs: usize, timeout: Duration, report: Option<&P
             if let Some(what) = note.strip_prefix("WORSE ") {
                 hunted += 1;
                 lines.push(format!("WORSE    {file}  {what}"));
+            } else if let Some(n) = note.strip_prefix("fields ") {
+                with_forms += 1;
+                fields_total += n.parse::<usize>().unwrap_or(0);
+            } else if let Some(rest) = note.strip_prefix("filled ") {
+                let mut parts = rest.split(' ');
+                filled_total += parts.next().and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+                refused_total += parts.nth(1).and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+            } else if let Some(what) = note.strip_prefix("fill-refused ") {
+                refusals.push(format!("{file}: {what}"));
             }
         }
         let has = |n: &str| o.notes.iter().any(|x| x == n);
@@ -417,6 +490,9 @@ fn whole_folder(folder: &Path, jobs: usize, timeout: Duration, report: Option<&P
     text.push_str(&format!("corpus: {}\nfiles: {total}\n", folder.display()));
     text.push_str(&format!("opened: {opened}   every stage clean: {clean}   locked (password): {locked}\n"));
     text.push_str(&format!("renders but does not open (parser gap): {gap}\n"));
+    text.push_str(&format!(
+        "forms: {with_forms} files, {fields_total} fields; filled {filled_total}, refused {refused_total}\n"
+    ));
     text.push_str(&format!("\n== hunted: {hunted} (PANIC / CRASH / TIMEOUT / WORSE) ==\n"));
     lines.sort();
     for l in &lines {
@@ -432,6 +508,10 @@ fn whole_folder(folder: &Path, jobs: usize, timeout: Duration, report: Option<&P
         if list.len() > 40 {
             text.push_str(&format!("    … and {} more\n", list.len() - 40));
         }
+    }
+    text.push_str("\n== form fields that refused a value (first two per file) ==\n");
+    for line in refusals.iter().take(60) {
+        text.push_str(&format!("    {line}\n"));
     }
     text.push_str("\n== files that did not open, by reason ==\n");
     let mut reasons: Vec<_> = open_errors.into_iter().collect();

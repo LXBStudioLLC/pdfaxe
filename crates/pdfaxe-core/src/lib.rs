@@ -9,9 +9,11 @@
 
 pub(crate) mod carry;
 pub(crate) mod fonts;
+pub mod forms;
 pub mod images;
 pub(crate) mod metrics;
 pub mod ops;
+pub(crate) mod overlay;
 pub mod ranges;
 pub mod redact;
 pub mod render;
@@ -23,9 +25,11 @@ pub mod text;
 pub use lopdf;
 
 pub use ops::{
-    null_dangling_refs,
     assemble, extract_text, info, load, open, open_bytes, open_error, page_sizes, page_view, page_views,
-    rotate_pages, save, DocInfo, OpenError, Opened, PageSel, PageView, Protection,
+    null_dangling_refs, rotate_pages, save, DocInfo, OpenError, Opened, PageSel, PageView, Protection,
+};
+pub use forms::{
+    fill_form, flatten_form, form_fields, set_field, signature_count, FieldKind, FieldWidget, FormField,
 };
 pub use images::images_to_pdf;
 pub use ranges::parse_ranges;

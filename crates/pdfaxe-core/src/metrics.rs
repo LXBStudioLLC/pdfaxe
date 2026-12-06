@@ -117,7 +117,7 @@ pub(crate) fn widths_from_resources(doc: &Document, res_dict: &Dictionary) -> Ha
     out
 }
 
-fn widths_for_font(doc: &Document, font: &Dictionary) -> Option<GlyphWidths> {
+pub(crate) fn widths_for_font(doc: &Document, font: &Dictionary) -> Option<GlyphWidths> {
     let subtype = font.get(b"Subtype").ok().and_then(|o| o.as_name().ok()).unwrap_or_default();
     if subtype == b"Type0" {
         return cid_widths(doc, font);

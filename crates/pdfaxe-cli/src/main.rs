@@ -4,9 +4,9 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use pdfaxe_core::ops::all_pages;
 use pdfaxe_core::{
-    assemble, extract_text, images_to_pdf, info, open, open_error, page_numbers, parse_ranges, redact_pages,
-    rotate_pages, save, strip_metadata, watermark, OpenError, Opened, PageSel, Protection, RedactOpts,
-    RedactRect, StampOpts, StripReport,
+    assemble, extract_text, flatten_form, form_fields, images_to_pdf, info, open, open_error, page_numbers,
+    parse_ranges, redact_pages, rotate_pages, save, set_field, strip_metadata, watermark, FieldKind, FormField,
+    OpenError, Opened, PageSel, Protection, RedactOpts, RedactRect, StampOpts, StripReport,
 };
 
 #[derive(Parser)]
@@ -159,6 +159,85 @@ enum Command {
         #[arg(short, long)]
         out: PathBuf,
     },
+    /// List a form's fields: name, type, current value and choices
+    Fields {
+        input: PathBuf,
+        /// Machine-readable output
+        #[arg(long)]
+        json: bool,
+    },
+    /// Fill in form fields and redraw them (form scripts are not run)
+    Fill {
+        input: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
+        /// A field and its new value (repeatable). Check boxes take yes/no;
+        /// choices take one of the listed options; "\n" is a line break
+        #[arg(long = "set", value_name = "NAME=VALUE", required = true)]
+        sets: Vec<String>,
+        /// Then make the fields part of the page, so they cannot be changed
+        #[arg(long)]
+        flatten: bool,
+    },
+    /// Make a form's fields part of the page: what they show stays, the
+    /// fields themselves are removed and can no longer be changed
+    Flatten {
+        input: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
+    },
+}
+
+fn kind_name(kind: FieldKind) -> &'static str {
+    match kind {
+        FieldKind::Text => "text",
+        FieldKind::Checkbox => "checkbox",
+        FieldKind::Radio => "radio",
+        FieldKind::Dropdown => "dropdown",
+        FieldKind::ListBox => "list",
+        FieldKind::Button => "button",
+        FieldKind::Signature => "signature",
+    }
+}
+
+fn json_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn fields_json(fields: &[FormField]) -> String {
+    let items: Vec<String> = fields
+        .iter()
+        .map(|f| {
+            let options: Vec<String> = f.options.iter().map(|o| json_string(o)).collect();
+            let pages: Vec<String> = f.widgets.iter().map(|w| w.page.to_string()).collect();
+            format!(
+                "  {{\"name\": {}, \"type\": {}, \"value\": {}, \"options\": [{}], \"label\": {}, \"read_only\": {}, \"required\": {}, \"pages\": [{}]}}",
+                json_string(&f.name),
+                json_string(kind_name(f.kind)),
+                json_string(&f.value),
+                options.join(", "),
+                f.label.as_deref().map(json_string).unwrap_or_else(|| "null".to_owned()),
+                f.read_only,
+                f.required,
+                pages.join(", "),
+            )
+        })
+        .collect();
+    format!("[\n{}\n]", items.join(",\n"))
 }
 
 fn parse_rect(s: &str) -> Result<RedactRect> {
@@ -388,6 +467,59 @@ fn main() -> Result<()> {
             let rep = strip_metadata(&mut doc);
             save(&mut doc, &out)?;
             println!("stripped {} -> {}", describe_strip(&rep), out.display());
+        }
+        Command::Fields { input, json } => {
+            let doc = open_input(&input, pw)?.doc;
+            let fields = form_fields(&doc);
+            if json {
+                println!("{}", fields_json(&fields));
+            } else if fields.is_empty() {
+                println!("{} has no form fields", input.display());
+            } else {
+                for f in &fields {
+                    let mut notes = Vec::new();
+                    if f.read_only {
+                        notes.push("read-only".to_owned());
+                    }
+                    if f.required {
+                        notes.push("required".to_owned());
+                    }
+                    if f.multiline {
+                        notes.push("multi-line".to_owned());
+                    }
+                    if let Some(max) = f.max_len {
+                        notes.push(format!("max {max} characters"));
+                    }
+                    if !f.options.is_empty() {
+                        notes.push(format!("choices: {}", f.options.join(" | ")));
+                    }
+                    let notes = if notes.is_empty() { String::new() } else { format!("  ({})", notes.join("; ")) };
+                    println!("{:<9} {} = {:?}{notes}", kind_name(f.kind), f.name, f.value);
+                }
+                println!("{} field(s)", fields.len());
+            }
+        }
+        Command::Fill { input, out, sets, flatten } => {
+            let mut doc = open_input(&input, pw)?.doc;
+            for set in &sets {
+                let Some((name, value)) = set.split_once('=') else {
+                    anyhow::bail!("--set wants NAME=VALUE (got {set:?})");
+                };
+                set_field(&mut doc, name.trim(), &value.replace("\\n", "\n"))?;
+            }
+            let flattened = if flatten { Some(flatten_form(&mut doc)?) } else { None };
+            save(&mut doc, &out)?;
+            match flattened {
+                Some(n) => println!("filled {} field(s) and flattened {n} -> {}", sets.len(), out.display()),
+                None => println!("filled {} field(s) -> {}", sets.len(), out.display()),
+            }
+        }
+        Command::Flatten { input, out } => {
+            let mut doc = open_input(&input, pw)?.doc;
+            let n = flatten_form(&mut doc)?;
+            anyhow::ensure!(n > 0, "{} has no form fields to flatten", input.display());
+            save(&mut doc, &out)?;
+            println!("flattened {n} field(s) into the page -> {}", out.display());
         }
     }
     Ok(())

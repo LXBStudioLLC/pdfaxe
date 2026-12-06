@@ -56,7 +56,7 @@ pub struct TextRun {
 }
 
 /// Byte-level decoder/encoder for one font resource.
-struct FontCodec {
+pub(crate) struct FontCodec {
     /// code bytes -> unicode string
     to_uni: HashMap<Vec<u8>, String>,
     /// unicode char -> code bytes (only when invertible)
@@ -77,7 +77,7 @@ impl FontCodec {
         out
     }
 
-    fn encode(&self, text: &str) -> Option<Vec<u8>> {
+    pub(crate) fn encode(&self, text: &str) -> Option<Vec<u8>> {
         if !self.invertible {
             return None;
         }
@@ -611,7 +611,7 @@ fn codecs_from_resources(doc: &Document, res_dict: &Dictionary) -> HashMap<Strin
     out
 }
 
-fn codec_for_font(doc: &Document, font: &Dictionary) -> FontCodec {
+pub(crate) fn codec_for_font(doc: &Document, font: &Dictionary) -> FontCodec {
     // Prefer ToUnicode when present.
     if let Ok(tu) = font.get(b"ToUnicode") {
         let tu = resolve(doc, tu);
