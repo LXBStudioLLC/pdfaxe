@@ -22,9 +22,11 @@ use flate2::write::ZlibEncoder;
 use flate2::Compression;
 use lopdf::{dictionary, Document, Object, ObjectId, Stream};
 use std::io::Write;
+use std::sync::Arc;
+use std::time::Duration;
 
 use crate::ops::{page_view, PageView};
-use crate::render::render_page_rgba;
+use crate::render::render_page_rgba_within;
 use crate::scrub::{self, StripReport};
 
 /// A redaction box in page points — *display space*: origin at the
@@ -79,7 +81,19 @@ pub struct RedactReport {
 /// part of this call; document-level metadata/bookmark scrubbing is
 /// [`redact_pages`]'s job.
 pub fn redact_page(doc: &mut Document, page_no: u32, rects: &[RedactRect], dpi: f32) -> Result<()> {
-    redact_page_inner(doc, page_no, rects, dpi).map(|_| ())
+    let before = serialized(doc)?;
+    redact_page_inner(doc, page_no, rects, dpi, &before).map(|_| ())
+}
+
+/// The longest one page may take to rasterize at burn resolution before the
+/// job is abandoned (and, being all-or-nothing for callers that roll back,
+/// leaves the document as it was).
+const BURN_PATIENCE: Duration = Duration::from_secs(120);
+
+fn serialized(doc: &mut Document) -> Result<Arc<Vec<u8>>> {
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).map_err(|e| anyhow!("couldn't serialize document for rendering: {e}"))?;
+    Ok(Arc::new(bytes))
 }
 
 struct PageOutcome {
@@ -87,7 +101,16 @@ struct PageOutcome {
     structure_dropped: bool,
 }
 
-fn redact_page_inner(doc: &mut Document, page_no: u32, rects: &[RedactRect], dpi: f32) -> Result<PageOutcome> {
+/// `before` is the document serialized before any page of the job was
+/// burned: what a page looks like does not depend on the other pages, so one
+/// copy serves every page of a job.
+fn redact_page_inner(
+    doc: &mut Document,
+    page_no: u32,
+    rects: &[RedactRect],
+    dpi: f32,
+    before: &Arc<Vec<u8>>,
+) -> Result<PageOutcome> {
     if rects.is_empty() {
         return Err(anyhow!("no redaction rectangles given"));
     }
@@ -96,19 +119,8 @@ fn redact_page_inner(doc: &mut Document, page_no: u32, rects: &[RedactRect], dpi
     let target = ((dw * dpi / 72.0).round() as u32).clamp(300, 5000);
 
     // Render the page exactly as displayed (CropBox, rotation).
-    let mut bytes = Vec::new();
-    doc.save_to(&mut bytes)
-        .map_err(|e| anyhow!("couldn't serialize document for rendering: {e}"))?;
-    let r = render_page_rgba(&bytes, page_no, target)?;
-
-    // Composite over white paper (premultiplied alpha: out = c + (255 - a)).
-    let mut rgb = Vec::with_capacity((r.width * r.height * 3) as usize);
-    for px in r.pixels.chunks_exact(4) {
-        let a = px[3] as u32;
-        rgb.push((px[0] as u32 + (255 - a)).min(255) as u8);
-        rgb.push((px[1] as u32 + (255 - a)).min(255) as u8);
-        rgb.push((px[2] as u32 + (255 - a)).min(255) as u8);
-    }
+    let r = render_page_rgba_within(before, page_no, target, BURN_PATIENCE)?;
+    let mut rgb = r.to_rgb();
 
     // Burn the boxes. Display space maps straight onto the bitmap.
     let sx = r.width as f32 / r.point_width.max(1.0);
@@ -206,8 +218,9 @@ pub fn redact_pages(doc: &mut Document, jobs: &[(u32, Vec<RedactRect>)], opts: &
         return Err(anyhow!("no pages to redact"));
     }
     let mut report = RedactReport::default();
+    let before = serialized(doc)?;
     for (page, rects) in jobs {
-        let outcome = redact_page_inner(doc, *page, rects, opts.dpi)?;
+        let outcome = redact_page_inner(doc, *page, rects, opts.dpi, &before)?;
         report.pages.push(*page);
         report.boxes += rects.len();
         report.fields_detached += outcome.fields_detached;

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::Context as _;
 use eframe::egui;
-use pdfaxe_core::render::render_page_png;
+use pdfaxe_core::render::{render_page_rgba_within, PATIENCE};
 use pdfaxe_core::{assemble, parse_ranges, save, PageSel};
 
 use super::history::Row;
@@ -296,7 +296,7 @@ impl PdfaxeApp {
         guard::catch("exporting images", || {
             for ((pos, row), points) in picked.iter().zip(&widths) {
                 let px = ((points * dpi / 72.0).round() as u32).clamp(32, 16_000);
-                let png = render_page_png(&bytes, row.src_page, px)?;
+                let png = render_page_rgba_within(&bytes, row.src_page, px, PATIENCE * 3)?.to_png()?;
                 let out = folder.join(format!("{stem}-{pos:0digits$}.png"));
                 std::fs::write(&out, png).with_context(|| format!("couldn't write {}", out.display()))?;
             }

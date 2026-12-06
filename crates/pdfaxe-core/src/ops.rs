@@ -144,6 +144,7 @@ pub fn open_bytes(bytes: Vec<u8>, password: Option<&str>) -> Result<Opened> {
     } else if protection == Protection::Restricted && decryption_looks_wrong(&doc) {
         return Err(OpenError::UnsupportedEncryption("decryption produced unreadable content".into()).into());
     }
+    null_dangling_refs(&mut doc);
     if doc.get_pages().is_empty() {
         return Err(anyhow!("this PDF has no pages — its page tree is missing or damaged"));
     }
@@ -155,6 +156,32 @@ pub fn open_bytes(bytes: Vec<u8>, password: Option<&str>) -> Result<Opened> {
         plain
     };
     Ok(Opened { doc, protection, bytes })
+}
+
+/// A reference to an object the file never defines means "null" (ISO 32000-1
+/// §7.3.10). This makes that explicit and returns how many there were. Left
+/// dangling, such a reference is captured by whichever object later receives
+/// its number - when documents are renumbered for assembly, or when an edit
+/// adds an object - and silently starts pointing at something unrelated.
+pub fn null_dangling_refs(doc: &mut Document) -> usize {
+    let known: HashSet<ObjectId> = doc.objects.keys().copied().collect();
+    let mut nulled = 0;
+    let mut stack: Vec<&mut Object> = doc.objects.values_mut().collect();
+    stack.extend(doc.trailer.iter_mut().map(|(_, v)| v));
+    while let Some(obj) = stack.pop() {
+        if matches!(obj, Object::Reference(id) if !known.contains(id)) {
+            *obj = Object::Null;
+            nulled += 1;
+            continue;
+        }
+        match obj {
+            Object::Array(items) => stack.extend(items.iter_mut()),
+            Object::Dictionary(dict) => stack.extend(dict.iter_mut().map(|(_, v)| v)),
+            Object::Stream(stream) => stack.extend(stream.dict.iter_mut().map(|(_, v)| v)),
+            _ => {}
+        }
+    }
+    nulled
 }
 
 /// Read and parse the PDF at `path`. See [`open_bytes`].
@@ -214,8 +241,18 @@ pub fn info(doc: &Document) -> DocInfo {
     }
 }
 
+/// The text of one page (1-based), in reading order as far as the file
+/// allows.
 pub fn extract_text(doc: &Document, page: u32) -> Result<String> {
-    doc.extract_text(&[page]).map_err(|e| anyhow!("text extraction failed: {e}"))
+    match doc.extract_text(&[page]) {
+        Ok(text) => Ok(text),
+        // The library gives up on a whole page over one font it cannot
+        // decode. PDFAxe's own run decoder is more forgiving - read the page
+        // with it rather than report no text at all.
+        Err(first) => crate::text::text_runs(doc, page)
+            .map(|runs| crate::text::runs_to_text(&runs))
+            .map_err(|_| anyhow!("text extraction failed: {first}")),
+    }
 }
 
 fn num(o: &Object) -> Option<f32> {
@@ -451,6 +488,8 @@ pub fn assemble(parts: Vec<(Document, Vec<PageSel>)>) -> Result<Document> {
     const INHERITABLE: [&[u8]; 4] = [b"Resources", b"MediaBox", b"CropBox", b"Rotate"];
 
     for (mut doc, sels) in parts {
+        // Before any object changes number: see `null_dangling_refs`.
+        null_dangling_refs(&mut doc);
         doc.renumber_objects_with(max_id);
         max_id = doc.max_id + 1;
         let page_map = doc.get_pages();
@@ -646,6 +685,28 @@ mod tests {
         }
         out.sort();
         out
+    }
+
+    #[test]
+    fn a_dangling_reference_is_null_and_is_never_captured_by_another_object() {
+        // A page tree that lists a page the file does not contain - the shape
+        // damaged files have. Renumbering used to hand the missing page's
+        // number to another object, and the document lost all its pages.
+        let mut doc = load(fixture("sample-a.pdf")).unwrap();
+        let first = doc.get_pages()[&1];
+        doc.objects.remove(&first);
+        assert_eq!(doc.get_pages().len(), 4);
+
+        let mut buf = Vec::new();
+        doc.clone().save_to(&mut buf).unwrap();
+        let mut reopened = open_bytes(buf, None).unwrap().doc;
+        assert_eq!(null_dangling_refs(&mut reopened), 0, "opening already made them null");
+
+        let sels: Vec<PageSel> = (1..=4).map(PageSel::plain).collect();
+        let mut out = assemble(vec![(doc, sels)]).expect("the four real pages assemble");
+        let out = roundtrip(&mut out);
+        assert_eq!(out.get_pages().len(), 4);
+        assert!(extract_text(&out, 1).unwrap().contains("page 2 of 5"));
     }
 
     #[test]

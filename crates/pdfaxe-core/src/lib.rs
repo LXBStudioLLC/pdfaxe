@@ -23,6 +23,7 @@ pub mod text;
 pub use lopdf;
 
 pub use ops::{
+    null_dangling_refs,
     assemble, extract_text, info, load, open, open_bytes, open_error, page_sizes, page_view, page_views,
     rotate_pages, save, DocInfo, OpenError, Opened, PageSel, PageView, Protection,
 };

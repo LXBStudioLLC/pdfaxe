@@ -205,6 +205,11 @@ impl PdfaxeApp {
             if open.thumbs.contains_key(&page) || open.thumb_failed.contains(&page) || budget == 0 {
                 continue;
             }
+            // A page that could not be drawn full-size is not tried again small.
+            if open.render_errors.contains_key(&page) {
+                open.thumb_failed.insert(page);
+                continue;
+            }
             budget -= 1;
             match rasterize(ctx, format!("thumb-{page}"), &open.bytes, page, THUMB_WIDTH) {
                 Ok((tex, points)) => {

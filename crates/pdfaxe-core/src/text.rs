@@ -816,6 +816,45 @@ pub fn text_runs(doc: &Document, page_no: u32) -> Result<Vec<TextRun>> {
     Ok(runs)
 }
 
+/// Lay runs out as plain text: lines from the top of the page down, runs
+/// from left to right, a space wherever there is a visible gap.
+pub fn runs_to_text(runs: &[TextRun]) -> String {
+    let mut rest: Vec<&TextRun> = runs.iter().filter(|r| !r.text.is_empty()).collect();
+    rest.sort_by(|a, b| b.y.total_cmp(&a.y));
+    let mut out = String::new();
+    let mut start = 0;
+    while start < rest.len() {
+        // A line: every run whose baseline is within half a text height of
+        // the line's first run.
+        let top = rest[start];
+        let reach = (top.display_size.abs() * 0.5).max(1.5);
+        let mut end = start + 1;
+        while end < rest.len() && (top.y - rest[end].y).abs() <= reach {
+            end += 1;
+        }
+        let line = &mut rest[start..end];
+        line.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let mut previous: Option<&TextRun> = None;
+        for run in line.iter() {
+            if let Some(prev) = previous {
+                let touching = prev.text.ends_with(char::is_whitespace) || run.text.starts_with(char::is_whitespace);
+                let gap = match prev.width {
+                    Some(w) => run.x - (prev.x + w) > prev.display_size.abs() * 0.2,
+                    None => true,
+                };
+                if gap && !touching {
+                    out.push(' ');
+                }
+            }
+            out.push_str(&run.text);
+            previous = Some(run);
+        }
+        out.push('\n');
+        start = end;
+    }
+    out
+}
+
 #[allow(clippy::too_many_arguments)]
 fn make_run(
     op_index: usize,
@@ -1741,6 +1780,47 @@ mod tests {
 
     fn fixture(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures").join(name)
+    }
+
+    #[test]
+    fn runs_lay_out_as_lines_top_down_and_left_to_right() {
+        let run = |x: f32, y: f32, width: Option<f32>, text: &str| TextRun {
+            op_index: 0,
+            tj_item: None,
+            font_res: "F0".into(),
+            font_size: 10.0,
+            display_size: 10.0,
+            x,
+            y,
+            width,
+            text: text.into(),
+            editable: true,
+            in_form: false,
+        };
+        // Given out of order, the way content streams often draw them.
+        let runs = vec![
+            run(72.0, 600.0, Some(30.0), "second"),
+            run(140.0, 700.5, Some(28.0), "world"),
+            run(72.0, 700.0, Some(25.0), "hello"),
+            run(97.0, 700.0, Some(4.0), ","),
+            run(110.0, 600.0, None, "line"),
+            run(72.0, 650.0, Some(20.0), ""),
+        ];
+        assert_eq!(runs_to_text(&runs), "hello, world\nsecond line\n");
+        assert_eq!(runs_to_text(&[]), "");
+    }
+
+    #[test]
+    fn extract_text_reads_every_fixture_page() {
+        // The fallback must never be worse than the primary path on files
+        // both can read: same words, whatever the spacing.
+        let doc = load(fixture("sample-a.pdf")).unwrap();
+        let words = |s: &str| s.split_whitespace().map(str::to_owned).collect::<Vec<_>>().join(" ");
+        for page in 1..=5 {
+            let primary = crate::ops::extract_text(&doc, page).unwrap();
+            let fallback = runs_to_text(&text_runs(&doc, page).unwrap());
+            assert_eq!(words(&fallback), words(&primary), "page {page}");
+        }
     }
 
     #[test]

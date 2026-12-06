@@ -97,7 +97,10 @@ fn one_file(path: &Path) {
     fn stage<T>(name: &str, f: impl FnOnce() -> anyhow::Result<T>) -> Option<T> {
         println!("BEGIN {name}");
         let _ = std::io::stdout().flush();
-        let out = match catch_unwind(AssertUnwindSafe(f)) {
+        let started = Instant::now();
+        let result = catch_unwind(AssertUnwindSafe(f));
+        println!("TIME {name} {}", started.elapsed().as_millis());
+        let out = match result {
             Ok(Ok(v)) => {
                 println!("STAGE {name} ok");
                 Some(v)
@@ -246,6 +249,8 @@ struct Outcome {
     problems: Vec<(String, String, String)>,
     notes: Vec<String>,
     finished: bool,
+    /// Milliseconds per finished stage.
+    times: Vec<(String, u128)>,
     timed_out_in: Option<String>,
     crashed_in: Option<(String, String)>,
     millis: u128,
@@ -289,6 +294,10 @@ fn run_child(exe: &Path, file: &Path, timeout: Duration) -> Outcome {
                 out.problems.push((name.to_owned(), kind.to_owned(), detail.to_owned()));
             }
             current = format!("after {name}");
+        } else if let Some(rest) = line.strip_prefix("TIME ") {
+            if let Some((name, ms)) = rest.split_once(' ') {
+                out.times.push((name.to_owned(), ms.parse().unwrap_or(0)));
+            }
         } else if let Some(note) = line.strip_prefix("NOTE ") {
             out.notes.push(note.to_owned());
         } else if line == "DONE" {
@@ -352,13 +361,19 @@ fn whole_folder(folder: &Path, jobs: usize, timeout: Duration, report: Option<&P
     let mut lines: Vec<String> = Vec::new();
     let mut hunted = 0usize;
     let (mut opened, mut locked, mut gap, mut clean) = (0usize, 0usize, 0usize, 0usize);
-    let mut open_errors: BTreeMap<String, usize> = BTreeMap::new();
+    let mut open_errors: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut slow_stages: Vec<(u128, String)> = Vec::new();
     let mut stage_errors: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut slowest: Vec<(u128, String)> = Vec::new();
 
     for (file, o) in &results {
         let file = name(file);
         slowest.push((o.millis, file.clone()));
+        for (stage, ms) in &o.times {
+            if *ms >= 2000 {
+                slow_stages.push((*ms, format!("{file} [{stage}]")));
+            }
+        }
         if let Some(stage) = &o.timed_out_in {
             hunted += 1;
             lines.push(format!("TIMEOUT  {file}  (in {stage})"));
@@ -373,7 +388,7 @@ fn whole_folder(folder: &Path, jobs: usize, timeout: Duration, report: Option<&P
                 lines.push(format!("PANIC    {file}  [{stage}] {detail}"));
             } else if stage == "open" {
                 let key: String = detail.chars().take(70).collect();
-                *open_errors.entry(key).or_default() += 1;
+                open_errors.entry(key).or_default().push(file.clone());
             } else if stage != "render-raw" {
                 stage_errors.entry(stage.clone()).or_default().push(format!("{file}: {detail}"));
             }
@@ -420,14 +435,20 @@ fn whole_folder(folder: &Path, jobs: usize, timeout: Duration, report: Option<&P
     }
     text.push_str("\n== files that did not open, by reason ==\n");
     let mut reasons: Vec<_> = open_errors.into_iter().collect();
-    reasons.sort_by(|a, b| b.1.cmp(&a.1));
-    for (reason, n) in reasons {
-        text.push_str(&format!("{n:5}  {reason}\n"));
+    reasons.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
+    for (reason, files) in reasons {
+        text.push_str(&format!("{:5}  {reason}\n", files.len()));
+        text.push_str(&format!("       {}\n", files.iter().take(8).cloned().collect::<Vec<_>>().join(", ")));
     }
     slowest.sort_by(|a, b| b.0.cmp(&a.0));
-    text.push_str("\n== slowest ==\n");
+    text.push_str("\n== slowest files ==\n");
     for (ms, file) in slowest.iter().take(10) {
         text.push_str(&format!("{:6.1}s  {file}\n", *ms as f64 / 1000.0));
+    }
+    slow_stages.sort_by(|a, b| b.0.cmp(&a.0));
+    text.push_str("\n== stages over 2 s ==\n");
+    for (ms, what) in slow_stages.iter().take(40) {
+        text.push_str(&format!("{:6.1}s  {what}\n", *ms as f64 / 1000.0));
     }
 
     print!("{text}");

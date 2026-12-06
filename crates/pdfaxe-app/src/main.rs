@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 use pdfaxe_core::lopdf::Document;
-use pdfaxe_core::render::render_page_rgba;
+use pdfaxe_core::render::{render_page_rgba_within, PATIENCE};
 use pdfaxe_core::text::{text_runs, TextRun};
 use pdfaxe_core::{
     assemble, images_to_pdf, info, open as open_pdf, open_error, page_views, save as save_pdf, OpenError, Opened,
@@ -357,15 +357,16 @@ fn has_extension(path: &Path, wanted: &[&str]) -> bool {
 }
 
 /// Render one page into a texture. A renderer panic is an error for this
-/// page, like any other failure to draw it.
+/// page, like any other failure to draw it - and so is a page that takes
+/// longer than anyone would wait: the window must never hang on one.
 fn rasterize(
     ctx: &egui::Context,
     name: String,
-    bytes: &[u8],
+    bytes: &Bytes,
     page: u32,
     width_px: u32,
 ) -> anyhow::Result<(egui::TextureHandle, (f32, f32))> {
-    let r = guard::catch("rendering a page", || render_page_rgba(bytes, page, width_px))?;
+    let r = guard::catch("rendering a page", || render_page_rgba_within(bytes, page, width_px, PATIENCE))?;
     let image = egui::ColorImage::from_rgba_premultiplied([r.width as usize, r.height as usize], &r.pixels);
     Ok((ctx.load_texture(name, image, egui::TextureOptions::LINEAR), (r.point_width, r.point_height)))
 }
