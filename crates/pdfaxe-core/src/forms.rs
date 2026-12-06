@@ -1732,6 +1732,68 @@ mod tests {
         assert_eq!(signature_count(&doc), 0);
     }
 
+    /// The fixture with an invisible field added: on no page's annotation
+    /// list, naming page 1 with /P - how invisible signatures are stored.
+    fn with_invisible_field() -> Document {
+        let mut doc = form();
+        let page_id = doc.get_pages()[&1];
+        let id = doc.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Widget",
+            "T" => Object::string_literal("unseen"),
+            "FT" => "Tx",
+            "V" => Object::string_literal("kept quietly"),
+            "Rect" => vec![0.into(), 0.into(), 0.into(), 0.into()],
+            "P" => Object::Reference(page_id),
+        });
+        with_acroform(&mut doc, |acro| {
+            if let Ok(Object::Array(fields)) = acro.get_mut(b"Fields") {
+                fields.push(Object::Reference(id));
+            }
+        });
+        doc
+    }
+
+    #[test]
+    fn a_field_on_no_page_is_kept_by_a_save_and_goes_with_its_page() {
+        let doc = with_invisible_field();
+        let pages = doc.get_pages().len() as u32;
+        assert_eq!(field(&doc, "unseen").value, "kept quietly");
+
+        let whole = assemble(vec![(doc.clone(), (1..=pages).map(PageSel::plain).collect())]).unwrap();
+        assert_eq!(field(&whole, "unseen").value, "kept quietly", "saving does not lose it");
+
+        // Leave its page out and it goes too.
+        let mut two = with_invisible_field();
+        let extra = two.get_pages()[&1];
+        let copy = two.get_object(extra).unwrap().clone();
+        let second = two.add_object(copy);
+        let pages_id = two.get_dictionary(extra).unwrap().get(b"Parent").unwrap().as_reference().unwrap();
+        if let Ok(tree) = two.get_dictionary_mut(pages_id) {
+            if let Ok(Object::Array(kids)) = tree.get_mut(b"Kids") {
+                kids.push(Object::Reference(second));
+            }
+            tree.set("Count", 2);
+        }
+        if let Ok(page) = two.get_dictionary_mut(second) {
+            page.remove(b"Annots");
+        }
+        assert_eq!(two.get_pages().len(), 2);
+        let without = assemble(vec![(two, vec![PageSel::plain(2)])]).unwrap();
+        assert!(form_fields(&without).is_empty(), "{:?}", form_fields(&without));
+    }
+
+    #[test]
+    fn redacting_a_page_takes_its_invisible_fields_too() {
+        use crate::redact::{redact_pages, RedactOpts, RedactRect};
+        let mut doc = with_invisible_field();
+        let opts = RedactOpts { dpi: 100.0, strip_metadata: false, prune_bookmarks: false };
+        redact_pages(&mut doc, &[(1, vec![RedactRect { x: 10.0, y: 10.0, w: 20.0, h: 20.0 }])], &opts).unwrap();
+        assert!(form_fields(&doc).is_empty());
+        let (_, bytes) = saved(&mut doc);
+        assert!(!bytes.windows(12).any(|w| w == b"kept quietly"), "the value is out of the file");
+    }
+
     #[test]
     fn values_survive_the_save_path_and_flattening_freezes_them() {
         let mut doc = form();

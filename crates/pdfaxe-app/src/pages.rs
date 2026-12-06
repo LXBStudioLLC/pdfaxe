@@ -9,6 +9,7 @@ use pdfaxe_core::{
     page_numbers_in, redact_pages, rotate_pages, strip_metadata, watermark, RedactOpts, RedactRect, StampOpts,
 };
 
+use super::marks::{add_on_page, form_on_page, PageAction, PageGeom};
 use super::{
     describe_strip, rasterize, theme, Mode, PdfaxeApp, Zoom, MAX_RENDER_PX, MIN_RENDER_PX, RENDER_STEP_PX,
     THUMB_WIDTH,
@@ -542,6 +543,7 @@ impl PdfaxeApp {
         let mode = self.mode;
         let Some(open) = &mut self.open else { return };
         let Some(page) = open.rows.get(open.selected).map(|r| r.src_page) else { return };
+        let mut page_action: Option<PageAction> = None;
 
         egui::CentralPanel::default().show(ui, |ui| {
             let state = if !open.on_disk {
@@ -555,9 +557,14 @@ impl PdfaxeApp {
                 pdfaxe_core::Protection::None => "",
                 _ => " · protected file, open as an unprotected copy",
             };
+            let signed_note = if open.form.signatures() > 0 {
+                " · digitally signed: a copy saved from here will not carry a valid signature"
+            } else {
+                ""
+            };
             ui.label(
                 egui::RichText::new(format!(
-                    "{}{state} · PDF {} · {} pages · page {}{copy_note}",
+                    "{}{state} · PDF {} · {} pages · page {}{copy_note}{signed_note}",
                     open.file_name(),
                     pdfaxe_core::info(&open.doc).version,
                     open.rows.len(),
@@ -793,6 +800,14 @@ impl PdfaxeApp {
                                 }
                             }
                         }
+                        let geom = PageGeom { rect, ph, s };
+                        if mode == Mode::Form {
+                            form_on_page(ui, &open.form, pg, &geom, &view, &response, pal, &mut page_action);
+                        }
+                        if mode == Mode::Add {
+                            add_on_page(ui, &mut self.add, pg, &geom, &response, &mut page_action);
+                        }
+
                         // Unburned boxes stay visible in every mode: they
                         // are unfinished work.
                         for (bp, r) in &open.redact_boxes {
@@ -823,6 +838,11 @@ impl PdfaxeApp {
                 }
             }
 
+            // The same for a stroke being drawn.
+            if self.add.drawing() && page_action.is_none() && ctx.input(|i| !i.pointer.any_down()) {
+                page_action = self.add.take_stray_stroke();
+            }
+
             // Free textures far from the viewport so huge documents stay lean.
             open.textures.retain(|p, _| keep_textures.contains(p));
             if pending_render {
@@ -835,6 +855,9 @@ impl PdfaxeApp {
                 }
             }
         });
+        if let Some(action) = page_action {
+            self.do_page_action(action);
+        }
     }
 }
 

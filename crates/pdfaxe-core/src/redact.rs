@@ -201,7 +201,22 @@ fn redact_page_inner(
     }
     doc.objects.insert(page_id, Object::Dictionary(fresh));
 
-    let fields_detached = scrub::detach_form_fields(doc, &old_annots);
+    // A field can belong to the page without being in its annotation list
+    // (an invisible one names the page with /P): its value goes too.
+    let mut page_fields = old_annots.clone();
+    for (id, object) in doc.objects.iter() {
+        let names_this_page = object
+            .as_dict()
+            .ok()
+            .filter(|d| d.has(b"FT") || d.has(b"T"))
+            .and_then(|d| d.get(b"P").ok())
+            .and_then(|p| p.as_reference().ok())
+            == Some(page_id);
+        if names_this_page && !page_fields.contains(id) {
+            page_fields.push(*id);
+        }
+    }
+    let fields_detached = scrub::detach_form_fields(doc, &page_fields);
     let structure_dropped = scrub::drop_structure_tree(doc);
 
     // Whatever save path follows, the old content must not be in the file:

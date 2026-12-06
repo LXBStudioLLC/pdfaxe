@@ -31,6 +31,8 @@ pub trait Shell {
     fn pick_pdf(&mut self) -> Option<PathBuf>;
     fn pick_save_pdf(&mut self, suggested_name: &str, dir: Option<&Path>) -> Option<PathBuf>;
     fn pick_folder(&mut self) -> Option<PathBuf>;
+    /// A PNG or JPEG to place on a page.
+    fn pick_image(&mut self) -> Option<PathBuf>;
     /// Ask what to do with unsaved work in `name` before `doing` (e.g.
     /// "closing", "opening another file").
     fn ask_unsaved(&mut self, name: &str, doing: &str) -> Unsaved;
@@ -61,6 +63,10 @@ impl Shell for NativeShell {
 
     fn pick_folder(&mut self) -> Option<PathBuf> {
         rfd::FileDialog::new().pick_folder()
+    }
+
+    fn pick_image(&mut self) -> Option<PathBuf> {
+        rfd::FileDialog::new().add_filter("Picture", &["png", "jpg", "jpeg"]).pick_file()
     }
 
     fn ask_unsaved(&mut self, name: &str, doing: &str) -> Unsaved {
@@ -117,6 +123,7 @@ pub mod scripted {
         pub open: VecDeque<PathBuf>,
         pub save: VecDeque<PathBuf>,
         pub folder: VecDeque<PathBuf>,
+        pub image: VecDeque<PathBuf>,
         pub unsaved: VecDeque<Unsaved>,
         pub unburned: VecDeque<Unburned>,
         pub urls: Vec<String>,
@@ -143,6 +150,12 @@ pub mod scripted {
             let mut s = self.0.borrow_mut();
             s.log.push("pick_folder".into());
             s.folder.pop_front()
+        }
+
+        fn pick_image(&mut self) -> Option<PathBuf> {
+            let mut s = self.0.borrow_mut();
+            s.log.push("pick_image".into());
+            s.image.pop_front()
         }
 
         fn ask_unsaved(&mut self, name: &str, doing: &str) -> Unsaved {

@@ -576,7 +576,14 @@ pub fn assemble(parts: Vec<(Document, Vec<PageSel>)>) -> Result<Document> {
     // copied above and allocates new ones from `max_id` onward.
     let mut alloc = carry::IdAlloc::new(max_id);
     carry::carry_catalog_extras(&mut out.objects, &mut catalog, &sources);
-    carry::carry_acroform(&mut out.objects, &mut catalog, &sources, &kept_annots, single_identity, &mut alloc);
+    let removed_annots = {
+        let removed: Vec<&Dictionary> =
+            removed_pages.iter().filter_map(|id| out.objects.get(id).and_then(|o| o.as_dict().ok())).collect();
+        carry::annotation_ids(&out.objects, removed.into_iter())
+    };
+    let survivors =
+        carry::Survivors { annots: &kept_annots, removed_annots: &removed_annots, removed_pages: &removed_pages };
+    carry::carry_acroform(&mut out.objects, &mut catalog, &sources, &survivors, single_identity, &mut alloc);
     carry::carry_outlines(&mut out.objects, &mut catalog, &sources, &kept_pages, &mut alloc);
     carry::carry_embedded_files(&mut out.objects, &mut catalog, &sources, &mut alloc);
     carry::carry_open_action(&mut out.objects, &mut catalog, &sources, &kept_pages);

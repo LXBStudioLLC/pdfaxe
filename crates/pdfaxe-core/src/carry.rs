@@ -445,13 +445,25 @@ pub(crate) fn annotation_ids<'a>(objects: &Objects, pages: impl Iterator<Item = 
     out
 }
 
+/// Which pages and annotations the output keeps, for deciding which form
+/// fields go with them.
+pub(crate) struct Survivors<'a> {
+    /// Annotations listed by a kept page.
+    pub annots: &'a HashSet<ObjectId>,
+    /// Annotations listed by a page that was left out.
+    pub removed_annots: &'a HashSet<ObjectId>,
+    pub removed_pages: &'a HashSet<ObjectId>,
+}
+
 /// Decide whether a field (sub)tree survives: widgets must sit on a kept
 /// page; non-terminal fields keep the kids that survive and go when none do.
+/// A field that no page lists at all - an invisible signature, a value only
+/// a script reads - stays, unless the page it names was left out.
 /// Ids of surviving nodes are collected into `kept_ids`.
 pub(crate) fn keep_field(
     objects: &mut Objects,
     id: ObjectId,
-    kept_annots: &HashSet<ObjectId>,
+    kept: &Survivors,
     kept_ids: &mut HashSet<ObjectId>,
     depth: u8,
 ) -> bool {
@@ -463,7 +475,7 @@ pub(crate) fn keep_field(
         let kept: Vec<Object> = kids
             .into_iter()
             .filter(|k| match k {
-                Object::Reference(kid) => keep_field(objects, *kid, kept_annots, kept_ids, depth + 1),
+                Object::Reference(kid) => keep_field(objects, *kid, kept, kept_ids, depth + 1),
                 _ => false,
             })
             .collect();
@@ -476,12 +488,19 @@ pub(crate) fn keep_field(
         kept_ids.insert(id);
         return true;
     }
-    if kept_annots.contains(&id) {
-        kept_ids.insert(id);
+    let stays = if kept.annots.contains(&id) {
         true
-    } else {
+    } else if kept.removed_annots.contains(&id) {
         false
+    } else {
+        let names_removed_page =
+            d.get(b"P").ok().and_then(reference).is_some_and(|page| kept.removed_pages.contains(&page));
+        !names_removed_page
+    };
+    if stays {
+        kept_ids.insert(id);
     }
+    stays
 }
 
 fn merge_resources(objects: &Objects, base: &mut Dictionary, other: &Dictionary) {
@@ -503,7 +522,7 @@ pub(crate) fn carry_acroform(
     objects: &mut Objects,
     catalog: &mut Dictionary,
     sources: &[SourceMeta],
-    kept_annots: &HashSet<ObjectId>,
+    kept: &Survivors,
     single_identity: bool,
     alloc: &mut IdAlloc,
 ) {
@@ -535,7 +554,7 @@ pub(crate) fn carry_acroform(
         if let Some(fs) = acro.get(b"Fields").ok().and_then(|f| array_of(objects, f)) {
             for f in fs {
                 if let Object::Reference(id) = f {
-                    if keep_field(objects, id, kept_annots, &mut kept_ids, 0) {
+                    if keep_field(objects, id, kept, &mut kept_ids, 0) {
                         fields.push(f);
                     }
                 }

@@ -102,6 +102,17 @@ impl PdfaxeApp {
                 ui.close();
                 self.strip_metadata_now();
             }
+            ui.separator();
+            if ui
+                .add_enabled(self.has_form(), egui::Button::new("Flatten form"))
+                .on_hover_text(
+                    "Make the form's fields part of the page: what they show stays, and nobody can change it afterwards",
+                )
+                .clicked()
+            {
+                ui.close();
+                self.flatten_form_now();
+            }
         });
 
         ui.menu_button("Help", |ui| {
@@ -163,6 +174,8 @@ impl PdfaxeApp {
         ui.separator();
         for (mode, idle, active, tip) in [
             (Mode::EditText, "Edit text", "Editing text", "Click text on the page to change it in place"),
+            (Mode::Form, "Fill form", "Filling form", "Fill in the fields of a PDF form"),
+            (Mode::Add, "Add / sign", "Adding", "Put text, a drawn signature or a picture on a page"),
             (Mode::Redact, "Redact", "Redacting", "Drag boxes over content, then burn it out of the file"),
         ] {
             let on = self.mode == mode;

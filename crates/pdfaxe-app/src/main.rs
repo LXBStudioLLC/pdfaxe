@@ -4,6 +4,7 @@ mod chrome;
 mod dialogs;
 mod guard;
 mod history;
+mod marks;
 mod pages;
 mod shell;
 #[cfg(test)]
@@ -83,6 +84,10 @@ pub(crate) fn search_box_id() -> egui::Id {
 pub(crate) enum Mode {
     View,
     EditText,
+    /// Fill in the fields of a form.
+    Form,
+    /// Put text, a drawn signature, a picture or ink on a page.
+    Add,
     Redact,
 }
 
@@ -128,6 +133,8 @@ struct OpenDoc {
     /// The current point is tracked every frame so a release outside the
     /// window still commits the box where the pointer last was.
     redact_drag: Option<(u32, (f32, f32), (f32, f32))>,
+    /// The document's form: its fields, and what is being typed into them.
+    form: marks::FormUi,
 }
 
 impl OpenDoc {
@@ -160,6 +167,7 @@ impl OpenDoc {
             scroll_to: None,
             redact_boxes: Vec::new(),
             redact_drag: None,
+            form: marks::FormUi::default(),
         };
         // Display geometry up front so the scroll layout is stable before
         // any page has rendered.
@@ -419,6 +427,8 @@ struct PdfaxeApp {
     redact_dpi: f32,
     redact_strip_metadata: bool,
     redact_prune_bookmarks: bool,
+    /// The Add panel: the text, signature and picture waiting to be placed.
+    add: marks::AddUi,
     // Extract-pages dialog state.
     extract_open: bool,
     extract_ranges: String,
@@ -468,6 +478,7 @@ impl PdfaxeApp {
             redact_dpi: 200.0,
             redact_strip_metadata: true,
             redact_prune_bookmarks: true,
+            add: marks::AddUi::default(),
             extract_open: false,
             extract_ranges: String::new(),
             extract_single: false,
@@ -480,12 +491,18 @@ impl PdfaxeApp {
     }
 
     /// Command-line flags: a file to open, and deep links into the UI
-    /// (`--dark --edit --redact --watermark --page-numbers --page N --find TEXT`).
+    /// (`--dark --edit --form --add --redact --watermark --page-numbers --page N --find TEXT`).
     fn apply_args(&mut self, args: &[String]) {
         let has = |flag: &str| args.iter().any(|a| a == flag);
         self.dark = has("--dark");
         if has("--edit") {
             self.mode = Mode::EditText;
+        }
+        if has("--form") {
+            self.mode = Mode::Form;
+        }
+        if has("--add") {
+            self.mode = Mode::Add;
         }
         if has("--redact") {
             self.mode = Mode::Redact;
@@ -725,6 +742,8 @@ impl PdfaxeApp {
     /// Before the open document is replaced or dropped: if it has unsaved
     /// work, ask. True means go ahead.
     fn confirm_discard(&mut self, doing: &str) -> bool {
+        // What is typed into a form field is work too.
+        self.commit_typing();
         let Some(open) = &self.open else { return true };
         if !open.edited() {
             return true;
@@ -835,6 +854,7 @@ impl PdfaxeApp {
     }
 
     pub(crate) fn save_as(&mut self) -> bool {
+        self.commit_typing();
         if !self.settle_unburned() {
             return false;
         }
@@ -856,6 +876,7 @@ impl PdfaxeApp {
     /// instead — a protected original is never silently replaced by an
     /// unprotected copy.
     pub(crate) fn save(&mut self) -> bool {
+        self.commit_typing();
         match &self.open {
             Some(open) if open.on_disk && open.protection == Protection::None => {
                 if !self.settle_unburned() {
@@ -1007,6 +1028,9 @@ impl PdfaxeApp {
             self.open_files(&dropped);
         }
         self.shortcuts(&ctx);
+        if let Some(open) = &mut self.open {
+            open.form.refresh(&open.doc, open.rev);
+        }
 
         let card_frame = egui::Frame::new().fill(pal.card_bg).inner_margin(egui::Margin::symmetric(12, 8));
 
@@ -1072,6 +1096,8 @@ impl PdfaxeApp {
         } else {
             match self.mode {
                 Mode::EditText => self.editor_panel(ui, &pal, card_frame),
+                Mode::Form => self.form_panel(ui, &pal, card_frame),
+                Mode::Add => self.add_panel(ui, &pal, card_frame),
                 Mode::Redact => self.redact_panel(ui, &pal, card_frame),
                 Mode::View => {}
             }

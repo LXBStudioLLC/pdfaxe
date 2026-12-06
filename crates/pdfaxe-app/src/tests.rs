@@ -15,7 +15,9 @@ use egui_kittest::Harness;
 use pdfaxe_core::lopdf::{Document, Object};
 use pdfaxe_core::render::{render_page_png, render_page_rgba};
 use pdfaxe_core::text::{text_runs, TextRun};
-use pdfaxe_core::{extract_text, info, load, open as open_pdf, page_views, rotate_pages, save as save_pdf, Protection};
+use pdfaxe_core::{
+    extract_text, form_fields, info, load, open as open_pdf, page_views, rotate_pages, save as save_pdf, Protection,
+};
 
 use super::shell::scripted::ScriptedShell;
 use super::shell::{Unburned, Unsaved};
@@ -1025,6 +1027,236 @@ fn view_menu_switches_theme_and_zoom() {
     assert!(w.state().open.is_none());
 }
 
+// ------------------------------------------------------ forms and additions
+
+/// Where a form field's first widget is drawn on screen.
+fn field_screen_rect(w: &Window, name: &str) -> egui::Rect {
+    let open = doc(w);
+    let field = open.form.fields().iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no field {name}"));
+    let widget = &field.widgets[0];
+    let list_pos = open.rows.iter().position(|r| r.src_page == widget.page).unwrap() + 1;
+    let (pw, ph) = open.page_points[&widget.page];
+    let [left, bottom, right, top] = widget.rect;
+    let (dx, dy, dw, dh) = open.view(widget.page).rect_to_display(left, bottom, right - left, top - bottom);
+    let page = page_rect(w, list_pos);
+    let s = page.width() / pw;
+    egui::Rect::from_min_size(
+        egui::pos2(page.min.x + dx * s, page.min.y + (ph - dy - dh) * s),
+        egui::vec2(dw * s, dh * s),
+    )
+}
+
+fn field_value(document: &Document, name: &str) -> String {
+    form_fields(document).into_iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no field {name}")).value
+}
+
+/// The panel's text box for the field titled `title`.
+fn field_editor(title: &'static str) -> impl Fn(&egui_kittest::kittest::AccessKitNode<'_>) -> bool {
+    move |n| n.role() == Role::TextInput && n.label().as_deref() == Some(title)
+}
+
+fn is_dark(r: u8, g: u8, b: u8) -> bool {
+    r < 150 && g < 150 && b < 150
+}
+
+#[test]
+fn a_form_is_filled_in_the_window_and_what_is_typed_is_what_is_saved() {
+    let sb = Sandbox::new("form");
+    let file = sb.copy("sample-form.pdf");
+    let shell = ScriptedShell::default();
+    let mut w = launch(&shell, &[arg(&file), "--form"]);
+    assert_eq!(w.state().mode, Mode::Form);
+    assert_eq!(doc(&w).form.fields().len(), 3);
+
+    // Clicking a text field on the page hands the keyboard to its box.
+    let on_page = field_screen_rect(&w, "applicant.name");
+    click_at(&mut w, on_page.center());
+    assert_eq!(doc(&w).form.selected.as_deref(), Some("applicant.name"));
+    assert!(w.get_by(field_editor("name")).is_focused(), "the field's box has the keyboard");
+    w.get_by(field_editor("name")).type_text("Ada Lovelace");
+    w.run();
+    assert_eq!(field_value(&doc(&w).doc, "applicant.name"), "", "typing alone has not changed the document");
+    w.key_press(egui::Key::Enter);
+    w.run();
+    assert_eq!(field_value(&doc(&w).doc, "applicant.name"), "Ada Lovelace");
+    assert!(doc(&w).edited());
+    assert_eq!(w.state().undo_redo_labels().0.as_deref(), Some("form field"));
+
+    // A check box is ticked by clicking it on the page, and unticked the same way.
+    let tick = field_screen_rect(&w, "applicant.agrees");
+    click_at(&mut w, tick.center());
+    assert_eq!(field_value(&doc(&w).doc, "applicant.agrees"), "Yes");
+    click_at(&mut w, tick.center());
+    assert_eq!(field_value(&doc(&w).doc, "applicant.agrees"), "Off");
+    click(&mut w, "Undo");
+    assert_eq!(field_value(&doc(&w).doc, "applicant.agrees"), "Yes");
+
+    // A choice is made in the panel.
+    w.get_by_role(Role::ComboBox).click();
+    w.run();
+    click(&mut w, "Blue");
+    assert_eq!(field_value(&doc(&w).doc, "applicant.color"), "Blue");
+
+    // Text that is still being typed when Save is pressed is saved too.
+    w.get_by(field_editor("name")).focus();
+    w.run();
+    w.key_press_modifiers(CTRL, egui::Key::A);
+    w.run();
+    w.get_by(field_editor("name")).type_text("Grace Hopper");
+    w.run();
+    press(&mut w, CTRL, egui::Key::S);
+    assert!(!doc(&w).edited(), "{}", w.state().status);
+    let saved = load(&file).unwrap();
+    assert_eq!(field_value(&saved, "applicant.name"), "Grace Hopper");
+    assert_eq!(field_value(&saved, "applicant.agrees"), "Yes");
+    assert_eq!(field_value(&saved, "applicant.color"), "Blue");
+
+    // And it is drawn, not only stored: a viewer that trusts the field's
+    // stored picture shows the new value.
+    let name = &form_fields(&saved)[0].widgets[0];
+    let [left, bottom, right, top] = name.rect;
+    let bytes = std::fs::read(&file).unwrap();
+    let inside = (left + 2.0, bottom + 2.0, (right - left) * 0.4, top - bottom - 4.0);
+    assert!(share_of_pixels(&bytes, 1, inside, is_dark) > 0.03, "the name is drawn in its field");
+}
+
+#[test]
+fn text_typed_into_a_form_field_counts_as_unsaved_work() {
+    let sb = Sandbox::new("formclose");
+    let file = sb.copy("sample-form.pdf");
+    let shell = ScriptedShell::default();
+    let mut w = launch(&shell, &[arg(&file), "--form"]);
+    let on_page = field_screen_rect(&w, "applicant.name");
+    click_at(&mut w, on_page.center());
+    w.get_by(field_editor("name")).type_text("Ada");
+    w.run();
+    assert!(!doc(&w).edited(), "nothing is written while typing");
+
+    shell.0.borrow_mut().unsaved.push_back(Unsaved::Cancel);
+    assert!(request_close(&mut w), "closing waits for an answer about the typed text");
+    assert!(log(&shell).iter().any(|l| l.starts_with("ask_unsaved")), "{:?}", log(&shell));
+    assert_eq!(field_value(&doc(&w).doc, "applicant.name"), "Ada");
+    assert_eq!(field_value(&load(&file).unwrap(), "applicant.name"), "", "the file was not touched");
+}
+
+#[test]
+fn flattening_a_form_freezes_what_it_shows_and_can_be_undone() {
+    let sb = Sandbox::new("flatten");
+    let file = sb.copy("sample-form.pdf");
+    let mut w = launch(&ScriptedShell::default(), &[arg(&file), "--form"]);
+    w.state_mut().set_form_values(vec![("applicant.name".to_owned(), "Ada Lovelace".to_owned())]);
+    w.run();
+    let name = doc(&w).form.fields()[0].widgets[0].clone();
+    let [left, bottom, right, top] = name.rect;
+    let inside = (left + 2.0, bottom + 2.0, (right - left) * 0.4, top - bottom - 4.0);
+
+    // The button in the form panel…
+    click(&mut w, "Flatten form");
+    assert!(w.state().status.starts_with("Flattened 3 field(s)"), "{}", w.state().status);
+    assert!(form_fields(&doc(&w).doc).is_empty());
+    assert!(share_of_pixels(&doc(&w).bytes, 1, inside, is_dark) > 0.03, "what the field showed is still on the page");
+    w.get_by_label("This PDF has no form fields.");
+
+    click(&mut w, "Undo");
+    assert_eq!(field_value(&doc(&w).doc, "applicant.name"), "Ada Lovelace");
+    assert_eq!(doc(&w).form.fields().len(), 3);
+
+    // …and the same thing from the Tools menu, in any mode.
+    click(&mut w, "Filling form");
+    assert_eq!(w.state().mode, Mode::View);
+    menu(&mut w, "Tools", "Flatten form");
+    assert!(form_fields(&doc(&w).doc).is_empty());
+    assert_eq!(w.state().undo_redo_labels().0.as_deref(), Some("flatten form"));
+
+    // A PDF without a form has nothing to flatten, and says so by being disabled.
+    let plain = sb.copy("sample-a.pdf");
+    let mut w = launch(&ScriptedShell::default(), &[arg(&plain)]);
+    click(&mut w, "Tools");
+    w.get_by(|n| n.label().as_deref() == Some("Flatten form") && n.is_disabled());
+}
+
+#[test]
+fn text_a_signature_a_picture_and_ink_go_where_the_mouse_puts_them() {
+    let sb = Sandbox::new("add");
+    let file = sb.copy("sample-a.pdf");
+    let shell = ScriptedShell::default();
+    let mut w = launch(&shell, &[arg(&file), "--add"]);
+    assert_eq!(w.state().mode, Mode::Add);
+    let page = page_rect(&w, 1);
+    let (pw, ph) = doc(&w).page_points[&1];
+    let s = page.width() / pw;
+    // A display-space point (from the bottom-left of the page) on screen.
+    let at = |dx: f32, dy: f32| egui::pos2(page.min.x + dx * s, page.min.y + (ph - dy) * s);
+
+    // With nothing typed, a click only explains what to do.
+    click_at(&mut w, at(100.0, 500.0));
+    assert!(w.state().status.starts_with("Type the text"), "{}", w.state().status);
+    assert!(!doc(&w).edited());
+
+    w.get_by_role(Role::MultilineTextInput).focus();
+    w.run();
+    w.get_by_role(Role::MultilineTextInput).type_text("Approved");
+    w.run();
+    assert_eq!(w.state().add.text, "Approved");
+    click_at(&mut w, at(100.0, 500.0));
+    let runs = text_runs(&doc(&w).doc, 1).unwrap();
+    let added = runs.iter().find(|r| r.text == "Approved").expect("the text is real text on the page");
+    // The click is the middle of the line: 12 pt text, top 6 pt above it,
+    // baseline 0.8 of the size below the top.
+    assert!((added.x - 100.0).abs() < 1.5 && (added.y - (506.0 - 9.6)).abs() < 1.5, "{added:?}");
+    assert!(w.state().status.starts_with("Text added on page 1"), "{}", w.state().status);
+    assert_eq!(w.state().undo_redo_labels().0.as_deref(), Some("added text"));
+
+    // A signature is drawn in the pad, then placed with a click.
+    click(&mut w, "Signature");
+    w.state_mut().add.pen = 3.0;
+    let pad = w.get_by_label("Signature pad").rect();
+    drag(&mut w, pad.left_center() + egui::vec2(20.0, 0.0), pad.right_center() - egui::vec2(20.0, 0.0));
+    assert_eq!(w.state().add.signature.len(), 1, "one stroke in the pad");
+    assert!(!doc(&w).edited() || w.state().undo_redo_labels().0.as_deref() == Some("added text"));
+    click_at(&mut w, at(300.0, 440.0));
+    assert_eq!(w.state().undo_redo_labels().0.as_deref(), Some("signature"));
+    // The stroke was a level line; placed 160 pt wide and centred on the click.
+    assert!(share_of_pixels(&doc(&w).bytes, 1, (225.0, 439.5, 150.0, 1.0), is_dark) > 0.9, "the ink is on the page");
+    assert!(share_of_pixels(&doc(&w).bytes, 1, (225.0, 450.0, 150.0, 10.0), is_dark) < 0.01, "and only there");
+
+    // A picture is chosen from disk, then placed with a click.
+    click(&mut w, "Picture");
+    click(&mut w, "Choose picture…");
+    assert!(w.state().add.picture.is_none(), "cancelling the picker chooses nothing");
+    shell.0.borrow_mut().image.push_back(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/icon-256.png"));
+    click(&mut w, "Choose picture…");
+    assert_eq!(w.state().add.picture.as_ref().map(|(_, size)| *size), Some((256, 256)));
+    w.state_mut().add.picture_width = 100.0;
+    click_at(&mut w, at(450.0, 520.0));
+    assert_eq!(w.state().undo_redo_labels().0.as_deref(), Some("picture"));
+    let not_paper = |r: u8, g: u8, b: u8| r < 235 || g < 235 || b < 235;
+    assert!(share_of_pixels(&doc(&w).bytes, 1, (410.0, 480.0, 80.0, 80.0), not_paper) > 0.3, "the picture is drawn");
+
+    // Freehand ink follows a drag.
+    click(&mut w, "Draw");
+    drag(&mut w, at(100.0, 430.0), at(200.0, 430.0));
+    assert_eq!(w.state().undo_redo_labels().0.as_deref(), Some("drawing"));
+    assert!(share_of_pixels(&doc(&w).bytes, 1, (105.0, 429.5, 90.0, 1.0), is_dark) > 0.9, "the stroke is on the page");
+
+    // Each addition is one step back.
+    for _ in 0..4 {
+        click(&mut w, "Undo");
+    }
+    assert!(!doc(&w).edited());
+    assert!(!text_runs(&doc(&w).doc, 1).unwrap().iter().any(|r| r.text == "Approved"));
+
+    // And everything comes back, then reaches the file.
+    for _ in 0..4 {
+        click(&mut w, "Redo");
+    }
+    click(&mut w, "Save");
+    let saved = load(&file).unwrap();
+    assert!(text_runs(&saved, 1).unwrap().iter().any(|r| r.text == "Approved"));
+    let bytes = std::fs::read(&file).unwrap();
+    assert!(share_of_pixels(&bytes, 1, (225.0, 439.5, 150.0, 1.0), is_dark) > 0.9);
+}
+
 // -------------------------------------------------------------- screenshots
 
 /// Renders the window off-screen into PNG files — how the README screenshot
@@ -1093,6 +1325,54 @@ fn screenshots() {
     let mut w = launch_sized(&shell, &[arg(&file), "--watermark"], large);
     shot(&mut w, "watermark-dialog");
 
+    let form = sb.copy("sample-form.pdf");
+    let mut w = launch_sized(&shell, &[arg(&form), "--form"], large);
+    w.state_mut().set_form_values(vec![
+        ("applicant.agrees".to_owned(), "Yes".to_owned()),
+        ("applicant.color".to_owned(), "Green".to_owned()),
+    ]);
+    w.run();
+    let name = field_screen_rect(&w, "applicant.name");
+    click_at(&mut w, name.center());
+    w.get_by(field_editor("name")).type_text("Ada Lovelace");
+    shot(&mut w, "form");
+    let mut w = launch_sized(&shell, &[arg(&form), "--form", "--dark"], large);
+    shot(&mut w, "form-dark");
+    let mut w = launch_sized(&shell, &[arg(&file), "--form"], large);
+    shot(&mut w, "form-none");
+
+    let mut w = launch_sized(&shell, &[arg(&file), "--add"], large);
+    w.state_mut().add.text = "Approved 6 Dec 2026
+A. Lovelace".to_owned();
+    w.run();
+    let page = page_rect(&w, 1);
+    w.hover_at(page.left_top() + egui::vec2(180.0, 420.0));
+    shot(&mut w, "add-text");
+    click(&mut w, "Signature");
+    let pad = w.get_by_label("Signature pad").rect();
+    // A loop and a tail, as a pen would leave them.
+    let pen: Vec<egui::Pos2> = (0..=40)
+        .map(|i| {
+            let t = i as f32 / 40.0;
+            let swing = (t * std::f32::consts::TAU * 2.0).sin();
+            pad.left_center() + egui::vec2(30.0 + t * (pad.width() - 60.0), swing * 28.0 * (1.0 - t * 0.6))
+        })
+        .collect();
+    w.hover_at(pen[0]);
+    w.drag_at(pen[0]);
+    for point in &pen[1..] {
+        w.hover_at(*point);
+        w.step();
+    }
+    w.drop_at(pen[40]);
+    w.run();
+    click_at(&mut w, page.left_top() + egui::vec2(260.0, 520.0));
+    w.hover_at(page.left_top() + egui::vec2(520.0, 600.0));
+    shot(&mut w, "add-signature");
+    let mut w = launch_sized(&shell, &[arg(&file), "--add", "--dark"], large);
+    click(&mut w, "Picture");
+    shot(&mut w, "add-picture-dark");
+
     let mut w = launch_sized(&shell, &[arg(&locked)], large);
     shot(&mut w, "password");
 
@@ -1105,4 +1385,7 @@ fn screenshots() {
     // The smallest window the app allows: everything must still fit.
     let mut w = launch_sized(&shell, &[arg(&file), "--redact"], egui::vec2(820.0, 520.0));
     shot(&mut w, "minimum-size");
+    let mut w = launch_sized(&shell, &[arg(&file), "--add"], egui::vec2(820.0, 520.0));
+    click(&mut w, "Signature");
+    shot(&mut w, "minimum-size-add");
 }
