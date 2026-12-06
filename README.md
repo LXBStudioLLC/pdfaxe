@@ -99,8 +99,8 @@ $ pdfaxe render in.pdf -o page.png --pages "1-3" --width 1200
 | Dialogs | [`rfd`](https://crates.io/crates/rfd) | Native Windows file dialogs |
 | CLI | [`clap`](https://crates.io/crates/clap) | Scriptable surface + test harness |
 
-Memory-safe from parse to pixel. The same core compiles to WASM — a future
-web shell can wrap this exact engine.
+Memory-safe from parse to pixel, and native on purpose: a signed binary with
+no network code can be checked, which a web page never can.
 
 ## Workspace
 
