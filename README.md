@@ -110,7 +110,7 @@ $ pdfaxe render in.pdf -o page.png --pages "1-3" --width 1200
 $ pdfaxe info locked.pdf --password "…"       # or set PDFAXE_PASSWORD
 ```
 
-## Built from — 100% Rust, no C or C++ libraries
+## Built from — 100% Rust, dependencies included
 
 | Layer | Crate | Duty |
 |---|---|---|
@@ -120,9 +120,14 @@ $ pdfaxe info locked.pdf --password "…"       # or set PDFAXE_PASSWORD
 | Dialogs | [`rfd`](https://crates.io/crates/rfd) | Native Windows file dialogs |
 | CLI | [`clap`](https://crates.io/crates/clap) | Scriptable surface + test harness |
 
-Memory-safe from parse to pixel, and native on purpose: a signed binary with
-no network code can be checked, which a web page never can. The check is part
-of the build — it fails if either program names a Windows network library.
+Every crate in the Windows build is Rust, and none of them compiles C or C++:
+the parser, the renderer, font handling and the image codecs included. The one
+piece of C in the shipped programs is Microsoft's own runtime, linked in
+statically so there is nothing to install first.
+
+Native on purpose: a signed binary with no network code can be checked, which
+a web page never can. The check is part of the build — it fails if either
+program names a Windows network library.
 
 ## Workspace
 
