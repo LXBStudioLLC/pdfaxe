@@ -195,6 +195,13 @@ How each claim of the 0.3.0 changelog was checked.
 - **No network.** The build scans both compiled programs for the names of
   Windows network libraries (ASCII and UTF-16) and the lock file for
   network-client crates.
+- **The release pipeline.** Run as a signed dry run on the 0.3.0 commit
+  (tests, build, sign, verify; no release created). Both installers and both
+  programs inside carry a valid, timestamped LXB Studio LLC signature; the
+  published checksums match the files; the unpacked programs import neither
+  the Visual C++ runtime nor any network library; and the shipped command
+  line was run over the fixtures (fill and flatten, add text, redact, merge,
+  render, a locked file with and without its password).
 - **Suite.** `cargo test --workspace --release`: 144 tests (99 engine, 40
   window, 5 build checks and damaged-input); `cargo clippy -- -D warnings`
   and `cargo fmt --check` clean. All of it runs in CI on every push.

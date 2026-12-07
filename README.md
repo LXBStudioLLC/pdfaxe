@@ -78,7 +78,7 @@ Everything above is covered by tests — see the
 
 ## Install
 
-Signed installers (≈11 MB) from **[Releases](https://github.com/LXBStudioLLC/pdfaxe/releases)**:
+Signed installers (≈13 MB) from **[Releases](https://github.com/LXBStudioLLC/pdfaxe/releases)**:
 `PDFAxeSetup-vX.Y.Z.exe` for a normal install, or the per-user MSI for
 Intune / SCCM fleet deployment — same app, same signature, either way.
 
