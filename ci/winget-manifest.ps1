@@ -62,7 +62,7 @@ if (-not $OutDir) { $OutDir = Join-Path (Get-Location) "winget\$version" }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 $id = "LXBStudio.PDFAxe"
-$schema = "1.10.0"
+$schema = "1.28.0"
 $url = "https://github.com/LXBStudioLLC/pdfaxe/releases/download/v$version/$($msi.Name)"
 
 $versionFile = @"
