@@ -143,5 +143,8 @@ jobs:
             if ($keep) { $line }
           }
           if (-not $lines) { throw "CHANGELOG.md has no section for $version" }
-          ($lines -join "`n").Trim() | Out-File -FilePath $notes -Encoding utf8
+          # UTF-8 without a byte-order mark. Windows PowerShell's Out-File writes
+          # one, and it ended up as the first character of the 0.3.0 release notes.
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          [IO.File]::WriteAllText($notes, ($lines -join "`n").Trim() + "`n", $utf8)
           gh release create $env:GITHUB_REF_NAME $env:MSI_PATH $env:SHA_PATH $env:EXE_PATH $env:EXE_SHA_PATH --draft --verify-tag --title "PDFAxe $version" --notes-file $notes
