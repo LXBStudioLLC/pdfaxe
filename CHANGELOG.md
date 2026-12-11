@@ -4,7 +4,7 @@ What changed in each release of PDFAxe, written for the people who use it.
 Entries marked **Security** say what was exposed and what to do about files
 made with an affected version.
 
-## [0.3.0] - not yet released
+## [0.3.0] - 2026-12-11
 
 The work-safety release: nothing you do in the app can be lost by a slip, a
 crash or a bad file any more, and PDFAxe now fills forms, signs, and merges
